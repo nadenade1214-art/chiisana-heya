@@ -21,7 +21,7 @@ const around = (d) => { const n = IDS.length; return ((d % n) + n * 1.5) % n - n
  */
 export function createDressingStage(canvas, { look, onStep }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2)); // iPad などは軽く（stage.js と同じ）
   renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(BACK, 5.3, 8.2); // 奥の子ほど、背景にとけこませる

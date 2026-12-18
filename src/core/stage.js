@@ -51,17 +51,26 @@ const FRAME_CALM = 1000 / 30; // 見ているだけのとき
 const CALM_AFTER = 15000; // 最後の操作から、これだけたったら「見ているだけ」とみなす
 const FRAME_SLACK = 3; // 画面の書きかえの間隔と、ぴったり合わないぶんのゆとり
 
+// 指で触る画面（iPad など）は、画面が細かいわりに絵を描く力が小さいので、はじめから軽くする（ユーザー 2026-12-18「iPad だともっさり」）。
+//   - 細かさは 1.5 倍から（iPad は画面が2倍なので、描く点の数が約半分になる）
+//   - 影は 1秒に15回だけ描き直す（影は光から見た絵なので、カメラを回しても描き直さなくてよい。動くのはキャラと、動かしている家具くらい）
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const START_SHARPNESS = TOUCH ? 1.5 : 2;
+const SHADOW_EVERY = TOUCH ? 1 / 15 : 0; // 秒。0 = 毎回
+
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   // iPad で、ほかのアプリへ行って戻ると、3D の描画が失われることがある（画面が真っ黒になる）。
   // 戻ってきたら、開き直す（セーブもタイマーも保存してあるので、続きから始まる）
   canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => location.reload());
-  let sharpness = 2; // 画面の細かさの上限
+  let sharpness = START_SHARPNESS; // 画面の細かさの上限
   const pixelRatio = () => Math.min(window.devicePixelRatio || 1, sharpness);
   renderer.setPixelRatio(pixelRatio());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.VSMShadowMap; // ふちのぼけた、やわらかい影
+  renderer.shadowMap.autoUpdate = SHADOW_EVERY === 0;
+  let shadowAge = Infinity; // 影を描き直してからの時間（秒）
 
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
@@ -183,9 +192,17 @@ export function createStage(canvas) {
     if (now - last < (calm ? FRAME_CALM : FRAME_ACTIVE) - FRAME_SLACK) return;
     // タブを離れて戻ったときに動きが飛ばないよう、1コマの時間に上限をつける。
     const dt = Math.min((now - last) / 1000, 0.1);
-    if (!calm) easeLoad((now - last) / 1000);
+    // 重さは、見ているだけのときも見る（30コマのときも、1/27 秒より長くかかれば重い）
+    easeLoad((now - last) / 1000);
     last = now;
     for (const fn of frameCallbacks) fn(dt);
+    if (SHADOW_EVERY) {
+      shadowAge += dt;
+      if (shadowAge >= SHADOW_EVERY) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowAge = 0;
+      }
+    }
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
