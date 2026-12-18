@@ -5,12 +5,19 @@ import { CAST } from '../characters/model/cast.js';
 import { buildCharacter, STAND_HEIGHT } from '../characters/build.js';
 import { createIdle } from '../characters/idle.js';
 import { disposeTree } from '../core/lowpoly.js';
+import { CHECK_SHADERS } from '../core/stage.js';
 
 const IDS = Object.keys(CAST);
 const STEP = 0.56; // となりの子までの角度
 const RADIUS = 1.95; // 輪の半径
 const SEEN = 2.4; // 何人となりまで見せるか
 const BACK = '#f0e3cd';
+// iPad などでの重さ対策（ユーザー 2026-12-18「キャラ選択画面がまだもっさり」）
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const FRAME_MOVING = 1000 / 60; // 輪が回る・指でなぞる・はねるあいだ（ミリ秒）
+const FRAME_STILL = 1000 / 30; // それ以外
+const SHADOW_EVERY = TOUCH ? 1 / 15 : 0; // 影を描き直す間隔（秒）。0 = 毎回
+const BUILD_GAP = 120; // 見えない子を、裏で作るときの間（ミリ秒）。作るたびに少し止まるので、続けては作らない
 
 /** 近いほうの回り方で数えた、輪の上の差。 */
 const around = (d) => { const n = IDS.length; return ((d % n) + n * 1.5) % n - n / 2; };
@@ -23,6 +30,10 @@ export function createDressingStage(canvas, { look, onStep }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2)); // iPad などは軽く（stage.js と同じ）
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = SHADOW_EVERY === 0;
+  renderer.debug.checkShaderErrors = CHECK_SHADERS;
+  let shadowAge = Infinity;
+  let builtAt = 0; // 最後に子を作った時刻
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(BACK, 5.3, 8.2); // 奥の子ほど、背景にとけこませる
   scene.add(new THREE.HemisphereLight('#fff8ec', '#d8bfa4', 2.5));
@@ -82,6 +93,8 @@ export function createDressingStage(canvas, { look, onStep }) {
       return;
     }
     frame = requestAnimationFrame(draw);
+    const moving = drag || hop > 0 || Math.abs(goal - turn) > 0.002 || Math.abs(spinGoal - spin) > 0.002;
+    if (now - before < (moving ? FRAME_MOVING : FRAME_STILL) - 3) return; // 止まっているときは 30 コマで十分
     const dt = Math.min(0.05, (now - before) / 1000);
     before = now;
     resize();
@@ -89,9 +102,13 @@ export function createDressingStage(canvas, { look, onStep }) {
     spin += (spinGoal - spin) * (1 - Math.exp(-dt * 10));
     hop = Math.max(0, hop - dt);
 
-    // まだ作っていない子は、前に近い子から1コマに1人ずつ作る（開いたときに止まらないように）
-    const missing = IDS.map((who, i) => ({ who, d: Math.abs(around(i - goal)) })).filter(({ who }) => !actors.has(who)).sort((a, b) => a.d - b.d)[0];
-    if (missing) make(missing.who);
+    // まだ作っていない子は、前に近い子から1人ずつ作る（開いたときに止まらないように）。
+    // 見えている子は、1コマに1人。見えない子は、輪が止まっていて、指も触れていないときに、間をあけて作る
+    const missing = IDS.map((who, i) => ({ who, d: Math.abs(around(i - turn)) })).filter(({ who }) => !actors.has(who)).sort((a, b) => a.d - b.d)[0];
+    if (missing && (missing.d < SEEN || (!moving && now - builtAt > BUILD_GAP))) {
+      make(missing.who);
+      builtAt = performance.now();
+    }
 
     IDS.forEach((who, i) => {
       const one = actors.get(who);
@@ -110,6 +127,13 @@ export function createDressingStage(canvas, { look, onStep }) {
       one.face.update(dt);
       one.settle(dt);
     });
+    if (SHADOW_EVERY) {
+      shadowAge += dt;
+      if (shadowAge >= SHADOW_EVERY || moving) { // 回っているあいだは、影がおくれないように毎回
+        renderer.shadowMap.needsUpdate = true;
+        shadowAge = 0;
+      }
+    }
     renderer.render(scene, camera);
   }
 
@@ -165,7 +189,8 @@ export function createDressingStage(canvas, { look, onStep }) {
     },
     start() {
       if (frame) return;
-      before = performance.now();
+      before = performance.now() - FRAME_MOVING;
+      shadowAge = Infinity;
       frame = requestAnimationFrame(draw);
     },
   };

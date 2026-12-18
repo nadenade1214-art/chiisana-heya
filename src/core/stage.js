@@ -57,9 +57,13 @@ const FRAME_SLACK = 3; // 画面の書きかえの間隔と、ぴったり合わ
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const START_SHARPNESS = TOUCH ? 1.5 : 2;
 const SHADOW_EVERY = TOUCH ? 1 / 15 : 0; // 秒。0 = 毎回
+const FRAME_REST = 1000 / 8; // 着替えの画面などが前にあるとき（部屋は後ろで、ゆっくり動くだけでよい）
+/** 公開している所では、shader の間違いさがしをしない（そのぶん、開くときに止まらない）。手元（localhost）では続ける */
+export const CHECK_SHADERS = typeof location === 'undefined' || /(^|\.)localhost$|^127\./.test(location.hostname);
 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.debug.checkShaderErrors = CHECK_SHADERS;
   // iPad で、ほかのアプリへ行って戻ると、3D の描画が失われることがある（画面が真っ黒になる）。
   // 戻ってきたら、開き直す（セーブもタイマーも保存してあるので、続きから始まる）
   canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
@@ -168,6 +172,7 @@ export function createStage(canvas) {
   resize();
 
   const frameCallbacks = [];
+  let resting = () => false; // true のあいだは、ゆっくり描く
   let last = performance.now();
   let slowTime = 0;
   let touchedAt = last;
@@ -189,11 +194,12 @@ export function createStage(canvas) {
   function frame(now) {
     requestAnimationFrame(frame);
     const calm = now - touchedAt > CALM_AFTER;
-    if (now - last < (calm ? FRAME_CALM : FRAME_ACTIVE) - FRAME_SLACK) return;
+    const rest = resting();
+    if (now - last < (rest ? FRAME_REST : calm ? FRAME_CALM : FRAME_ACTIVE) - FRAME_SLACK) return;
     // タブを離れて戻ったときに動きが飛ばないよう、1コマの時間に上限をつける。
     const dt = Math.min((now - last) / 1000, 0.1);
     // 重さは、見ているだけのときも見る（30コマのときも、1/27 秒より長くかかれば重い）
-    easeLoad((now - last) / 1000);
+    if (!rest) easeLoad((now - last) / 1000);
     last = now;
     for (const fn of frameCallbacks) fn(dt);
     if (SHADOW_EVERY) {
@@ -213,6 +219,8 @@ export function createStage(canvas) {
     camera,
     frameRoom,
     onFrame: (fn) => frameCallbacks.push(fn),
+    /** when() が true のあいだ、部屋はゆっくり描く（前に別の 3D 画面があるときなど） */
+    restWhen: (when) => { resting = when; },
     /** 見え方を変える。範囲に収めた結果を返す。 */
     setView(next) {
       Object.assign(view, next);

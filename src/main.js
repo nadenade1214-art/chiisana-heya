@@ -342,15 +342,29 @@ function refreshShelves() {
 }
 
 // ---------- きがえ ----------
+// 着替えの画面を開いているあいだは、部屋の子を作り直さない（閉じたときに1回だけ）。
+// 子を選ぶたびに部屋ごと作り直すと、iPad で1回1秒ほど止まっていた（ユーザー 2026-12-18「キャラ選択画面がもっさり」）。
+let dressedWhileOpen = false;
 const wardrobe = createWardrobePanel({
   panel: $('wardrobe'),
   character: () => state.characters[0],
   onChange() {
     saveState(state);
+    if ($('wardrobe').hidden) rebuild();
+    else dressedWhileOpen = true;
+  },
+});
+panels.add({
+  button: $('wardrobe-open'),
+  panel: $('wardrobe'),
+  onOpen: wardrobe.open,
+  onClose() {
+    if (!dressedWhileOpen) return;
+    dressedWhileOpen = false;
     rebuild();
   },
 });
-panels.add({ button: $('wardrobe-open'), panel: $('wardrobe'), onOpen: wardrobe.open });
+stage.restWhen(() => !$('wardrobe').hidden); // 着替えの画面のあいだ、後ろの部屋はゆっくり（iPad で、3D を2つ同時に描かないように）
 
 // ---------- 触れる（模様替えをしていないとき） ----------
 createTouch({

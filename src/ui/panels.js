@@ -3,15 +3,17 @@ export function createPanels() {
   const entries = [];
 
   function setOpen(entry, open) {
+    const was = !entry.panel.hidden;
     entry.panel.hidden = !open;
     entry.button?.setAttribute('aria-expanded', String(open));
     if (open) entry.onOpen?.();
+    else if (was) entry.onClose?.();
   }
 
   return {
-    /** button を押すと panel が開く。panel の中の .panel-close で閉じる。 */
-    add({ button, panel, onOpen }) {
-      const entry = { button, panel, onOpen };
+    /** button を押すと panel が開く。panel の中の .panel-close で閉じる。onClose は、開いていたのを閉じたとき */
+    add({ button, panel, onOpen, onClose }) {
+      const entry = { button, panel, onOpen, onClose };
       entries.push(entry);
       button?.addEventListener('click', () => {
         const open = panel.hidden;
