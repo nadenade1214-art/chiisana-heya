@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ちいさな集中部屋</title>
+  <!-- アプリとして入れたときの名前・アイコン・色（manifest.webmanifest） -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#efe6d8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="集中部屋">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <canvas id="stage" aria-label="ちいさな集中部屋"></canvas>
+
+  <!-- 左上：ベルと、各画面を開くボタン -->
+  <div id="hud">
+    <div id="wallet" class="chip" title="ベル">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path fill="currentColor" d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.4A6 6 0 0 1 18 10.7V15l1.6 2.1a.6.6 0 0 1-.5.9H4.9a.6.6 0 0 1-.5-.9L6 15v-4.3a6 6 0 0 1 4.5-5.8v-.4A1.5 1.5 0 0 1 12 3zm-2 16h4a2 2 0 0 1-4 0z"/>
+      </svg>
+      <span id="bells">0</span><span class="unit">ベル</span>
+    </div>
+    <button id="log-open" class="chip" type="button" aria-expanded="false" aria-controls="logbook">記録</button>
+    <button id="decor-toggle" class="chip" type="button" aria-pressed="false">模様替え</button>
+    <button id="shop-open" class="chip" type="button" aria-expanded="false" aria-controls="shop">お店</button>
+    <button id="sound-open" class="chip" type="button" aria-expanded="false" aria-controls="sound">音</button>
+    <button id="wardrobe-open" class="chip" type="button" aria-expanded="false" aria-controls="wardrobe">キャラ</button>
+  </div>
+
+  <!-- 記録 -->
+  <aside id="logbook" class="card side-panel" hidden>
+    <div class="panel-head">
+      <strong>集中の記録</strong>
+      <button class="panel-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <p id="log-days" class="log-days"></p>
+    <p id="log-summary" class="log-summary"></p>
+    <div id="log-list" class="scroll"></div>
+
+    <!-- 控え：記録・ベル・家具・服などを、まるごと1つのファイルに書き出す・戻す -->
+    <div id="backup" class="backup">
+      <div class="backup-head"><strong>控え</strong><span id="backup-last"></span></div>
+      <div class="choices">
+        <button id="backup-make" type="button">控えを作る</button>
+        <label class="file-button">
+          控えから戻す
+          <input id="backup-file" type="file" accept=".json,application/json">
+        </label>
+        <button id="backup-undo" type="button" hidden>戻す前の部屋にする</button>
+      </div>
+      <p class="note">記録・ベル・家具・服を、まるごと1つのファイルに残します。</p>
+      <p id="backup-home" class="note" hidden>iPad の Safari では、しばらく開かないと記録が消えることがあります。共有ボタンの「ホーム画面に追加」から開くと、消えにくくなります。</p>
+    </div>
+
+    <!-- 戻す前の確かめ。開いているあいだは、上の一覧の代わりに出る -->
+    <div id="backup-check" class="backup-check scroll" hidden>
+      <p id="backup-title" class="backup-title"></p>
+      <table>
+        <thead><tr><td></td><th scope="col">今</th><th scope="col">戻したあと</th></tr></thead>
+        <tbody id="backup-rows"></tbody>
+      </table>
+      <p id="backup-note" class="note"></p>
+      <div class="choices">
+        <button id="backup-go" class="primary" type="button">入れ替える</button>
+        <button id="backup-cancel" type="button">やめる</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 音 -->
+  <aside id="sound" class="card side-panel" hidden>
+    <div class="panel-head">
+      <strong>音</strong>
+      <button class="panel-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div class="scroll">
+      <h4>環境音</h4>
+      <div id="ambient-choices" class="choices"></div>
+      <label class="slider">音量 <input id="ambient-volume" type="range" min="0" max="1" step="0.05"></label>
+
+      <h4>音楽（手持ちのファイル）</h4>
+      <label class="file-button">
+        ファイルを選ぶ
+        <input id="music-files" type="file" accept="audio/*" multiple>
+      </label>
+      <p id="music-now" class="music-now">まだ読み込んでいません</p>
+      <div class="choices">
+        <button id="music-toggle" type="button" disabled>流す</button>
+        <button id="music-next" type="button" disabled>次の曲</button>
+      </div>
+      <label class="slider">音量 <input id="music-volume" type="range" min="0" max="1" step="0.05"></label>
+      <ul id="music-list" class="music-list"></ul>
+      <p class="note">ファイルはこの端末の中だけで使います。ページを閉じると、読み込みはやり直しです。</p>
+    </div>
+  </aside>
+
+  <!-- 着替え -->
+  <aside id="wardrobe" class="card dressing" aria-label="キャラと着替え" hidden>
+    <div class="panel-head">
+      <strong>キャラと着替え</strong>
+      <button class="panel-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="dressing-cast" class="dressing-cast" role="group" aria-label="キャラを選ぶ"></div>
+    <div class="dressing-stage">
+      <canvas id="dressing-canvas" aria-hidden="true"></canvas>
+      <button id="dressing-prev" class="dressing-arrow" type="button" aria-label="前のキャラ">◀</button>
+      <button id="dressing-next" class="dressing-arrow" type="button" aria-label="次のキャラ">▶</button>
+      <p id="dressing-name" class="dressing-name" aria-live="polite"><strong></strong><span></span></p>
+    </div>
+    <div class="closet">
+      <div class="closet-head">
+        <div id="closet-tabs" class="closet-tabs"></div>
+        <span id="closet-name" class="closet-name" aria-live="polite"></span>
+      </div>
+      <div id="closet-rail" class="closet-rail"></div>
+      <div id="closet-colors" class="paint-box"></div>
+    </div>
+  </aside>
+
+  <!-- お店：家具を買う・部屋を広げる。買った家具は持ち物に入る -->
+  <aside id="shop" class="card shelf" hidden>
+    <div class="panel-head">
+      <strong>お店</strong>
+      <span class="shelf-note">買った家具は「持ち物」に入ります。模様替えで置けます。</span>
+      <button class="panel-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="shop-groups" role="group" aria-label="家具の種類"></div>
+    <div id="shop-items"></div>
+  </aside>
+
+  <!-- 持ち物（模様替えの中で開く） -->
+  <aside id="inventory" class="card shelf" hidden>
+    <div class="panel-head">
+      <strong>持ち物</strong>
+      <button class="panel-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="inventory-items"></div>
+  </aside>
+
+  <!-- タイマー。data-style で見せ方の3案を切り替える -->
+  <section id="timer" class="card" data-style="corner" data-phase="idle" aria-label="タイマー">
+    <div class="timer-read">
+      <div id="timer-phase" class="timer-phase">タイマー</div>
+      <div id="timer-time" class="timer-time">25:00</div>
+    </div>
+    <div class="timer-controls">
+      <div id="activity" class="segmented" role="group" aria-label="作業パターン"></div>
+      <input id="timer-label" type="text" maxlength="40" list="timer-recent" autocomplete="off"
+             placeholder="何に集中する？" aria-label="何に集中するか">
+      <datalist id="timer-recent"></datalist>
+      <div class="timer-lengths">
+        <label>集中 <select id="focus-min"></select></label>
+        <label>休憩 <select id="break-min"></select></label>
+      </div>
+      <div class="timer-buttons">
+        <button id="timer-main" class="primary" type="button">始める</button>
+        <button id="timer-end" type="button" hidden>終わる</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="card" role="status" aria-live="polite" hidden></div>
+
+  <!-- 家具の色・部屋の色（模様替えの中で開く） -->
+  <aside id="tint-panel" class="card tint-panel" aria-labelledby="tint-title" hidden>
+    <div class="panel-head">
+      <strong id="tint-title"></strong>
+      <button id="tint-reset" type="button">部屋に合わせる</button>
+    </div>
+    <div id="tint-colors" class="paint-box"></div>
+    <div id="room-colors" class="room-colors" hidden></div>
+  </aside>
+
+  <!-- 模様替えの操作バー -->
+  <div id="decor-bar" class="panel" hidden>
+    <span id="decor-name" class="decor-name"></span>
+    <button id="decor-rotate" type="button" title="選んだ家具をもう一度タップしても回せます（キーボードは R）">回す</button>
+    <button id="decor-tint" type="button" aria-expanded="false" aria-controls="tint-panel" title="キーボードは C">色</button>
+    <button id="decor-store" type="button" title="キーボードは Delete">しまう</button>
+    <button id="decor-inventory-open" type="button" aria-expanded="false" aria-controls="inventory">持ち物</button>
+    <button id="decor-room" type="button" aria-expanded="false" aria-controls="tint-panel">部屋の色</button>
+    <button id="decor-done" class="primary" type="button">終わる</button>
+  </div>
+
+  <div id="corner-tools">
+  </div>
+  <aside id="cheat" class="card" hidden></aside>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
