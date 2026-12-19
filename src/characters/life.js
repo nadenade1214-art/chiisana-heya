@@ -20,7 +20,7 @@ import { CELL, footprint } from '../furniture/grid.js';
 import { CATALOG } from '../furniture/catalog.js';
 import { LEGS, STAND_HEIGHT, HIP_HEIGHT } from './build.js';
 import { createActor } from './actions.js';
-import { createProps } from './props.js';
+import { CAN_TIP, createProps } from './props.js';
 
 const WALK_SPEED = 0.42; // 1秒に進む長さ
 const TURN_SPEED = 4.2; // 歩きながら向きを変える速さの上限（ラジアン／秒）
@@ -80,7 +80,48 @@ export function createLife(character, { def, furniture, room, view, items, pace 
   const { lean, head, eyes, accessory, arms, legs, pen } = parts;
   const ARMS_DOWN = { right: armPose(-0.08, 0, -character.armOpen), left: armPose(-0.08, 0, character.armOpen) }; // 体の横に下ろす（開き方は体つきで違う）
   const ARMS_LAP = { right: armPose(-character.armLap, 0.08, 0), left: armPose(-character.armLap, -0.08, 0) }; // ひざ（くまは、おなか）に手を置く
-  const ARMS_WATER = { right: armPose(-1.15, 0.12, 0), left: ARMS_DOWN.left };
+
+  // ---- 水やり：じょうろの先を、鉢の上（カタログの water = { r: 鉢のまんなかからの距離, y: 床からの高さ }）へ持っていく。
+  // 腕は曲がらないので、先の高さは腕の上げ方で、鉢までの距離は立つ場所で合わせる（前は、鉢のふちに横から刺さっていた）。
+  const POUR = -0.75; // 注ぐときの、じょうろの先の向き（水平より下向き）
+  const CARRY = 0.08; // 注ぐ前とあと（こぼれないように、少し上向き）
+  const WATER_YAW = 0.2; // 腕を少し内へ向けて、じょうろを体のまんなかの前に
+  const WATER_LEAN = 0.11;
+  const DOWN = new THREE.Vector3(0, -1, 0);
+  const armWay = new THREE.Vector3();
+  /** 右腕を、いま前へどれだけ上げているか（0 = 下ろしている、π/2 = 水平） */
+  const armRaise = () => {
+    armWay.copy(DOWN).applyQuaternion(arms.right.quaternion);
+    return Math.atan2(Math.hypot(armWay.x, armWay.z), -armWay.y);
+  };
+  // 腕の上げ方ごとの、注いでいるときのじょうろの先の場所（体のまんなかから前へ f、床から高さ y）。体つきで違うので、はじめに測っておく。
+  const pourTable = (() => {
+    const keep = { arm: arms.right.quaternion.clone(), lean: lean.rotation.x, can: props.can.rotation.x };
+    const tip = new THREE.Vector3();
+    const table = [];
+    for (let a = 0.6; a <= 2.05; a += 0.05) {
+      arms.right.quaternion.copy(armPose(-a, WATER_YAW, 0));
+      lean.rotation.x = WATER_LEAN;
+      props.can.rotation.x = a - POUR;
+      character.settle(0); // 腕を上げると、少しのびる
+      root.updateWorldMatrix(true, true);
+      root.worldToLocal(props.can.localToWorld(tip.copy(CAN_TIP)));
+      table.push({ a, f: tip.z, y: tip.y + STAND_HEIGHT });
+    }
+    arms.right.quaternion.copy(keep.arm);
+    lean.rotation.x = keep.lean;
+    props.can.rotation.x = keep.can;
+    character.settle(0);
+    return table;
+  })();
+  /** じょうろの先を高さ y に持っていくときの、腕の上げ方 a と、体のまんなかから先までの距離 f。 */
+  function pourReach(y) {
+    const i = Math.max(1, pourTable.findIndex((one) => one.y >= y));
+    const [low, high] = i < 0 ? pourTable.slice(-2) : [pourTable[i - 1], pourTable[i]];
+    const k = Math.min(1, Math.max(0, (y - low.y) / (high.y - low.y || 1)));
+    return { a: low.a + (high.a - low.a) * k, f: low.f + (high.f - low.f) * k };
+  }
+  let pouring = null; // いまの水やり { a }
 
   let mode = 'rest';
   let actor = null;
@@ -950,12 +991,15 @@ export function createLife(character, { def, furniture, room, view, items, pace 
     },
     // 水やり：じょうろをかたむけて、葉のようすを見る。
     water(t, s, pose) {
-      const pour = ease(Math.min(1, Math.max(0, t < 0.8 ? (t - 0.15) / 0.12 : (0.92 - t) / 0.12)));
-      props.can.rotation.x = Math.PI / 2 + 0.75 * pour - 0.35;
+      const pour = ease(Math.min(1, Math.max(0, t < 0.8 ? (t - 0.2) / 0.12 : (0.92 - t) / 0.12)));
+      const up = t < 0.94 ? 1 : 0; // 終わりに、腕を下ろす
+      // じょうろの向きは、いまの腕の上げ方から決める（腕を上げ下げしているあいだも、水平に持っているように）
+      props.can.rotation.x = armRaise() - (CARRY + (POUR - CARRY) * pour);
       pose.headX = 0.1;
       pose.headY = 0.1 * Math.sin(s * 0.8) * pour;
-      pose.lean = 0.04 + 0.07 * pour;
-      setArms(armGoal, ARMS_WATER);
+      pose.lean = 0.04 + (WATER_LEAN - 0.04) * pour;
+      armGoal.right.copy(up ? armPose(-(pouring?.a ?? 1.15), WATER_YAW, 0) : ARMS_DOWN.right);
+      armGoal.left.copy(ARMS_DOWN.left);
     },
   };
 
@@ -1041,7 +1085,12 @@ export function createLife(character, { def, furniture, room, view, items, pace 
       {
         duration: seconds,
         loose: true, // 集中が始まったら、途中でやめてよい
-        begin() { if (target.kind === 'water') props.hold('can'); },
+        begin() {
+          if (target.kind !== 'water') return;
+          pouring = { a: target.raise };
+          props.can.rotation.x = armRaise() - CARRY;
+          props.hold('can');
+        },
         tick(t, pose) {
           setLegs(LEGS.stand);
           root.position.y = STAND_HEIGHT;
@@ -1055,6 +1104,24 @@ export function createLife(character, { def, furniture, room, view, items, pace 
         },
       },
     ]);
+  }
+
+  /**
+   * 水やり：眺めに行くもの pick が、水をやれる鉢なら、立つ場所・向き・腕の上げ方を返す（wanted = 水をやりたいか）。やらないなら null。
+   * じょうろの先が、鉢の上（カタログの water）に来る所に立つ。壁ぎわで真正面に立てないときは、鉢のほうへ向き直る。
+   */
+  function waterSpot(pick, wanted) {
+    const entry = furniture.byId.get(pick.id);
+    const pot = entry?.def.water;
+    if (!wanted || !pot) return null;
+    const { a, f } = pourReach(pot.y);
+    const { x, z } = entry.item;
+    let spot = pick.spot;
+    for (let i = 0; i < 2; i++) {
+      const far = Math.hypot(spot.x - x, spot.z - z) || 1;
+      spot = inside({ x: x + ((spot.x - x) / far) * (pot.r + f), z: z + ((spot.z - z) / far) * (pot.r + f) });
+    }
+    return { kind: 'water', id: pick.id, facing: Math.atan2(x - spot.x, z - spot.z), spot, raise: a };
   }
 
   /** 壁に掛けたもの（place = 場所と向き）を眺めるとき、どのマスに立つか。前に家具があれば、その手前から。行けなければ null。 */
@@ -1273,11 +1340,10 @@ export function createLife(character, { def, furniture, room, view, items, pace 
       const pick = sights[Math.floor(Math.random() * sights.length)];
       lastSightId = pick.id;
       // 植物には、ときどき水をやる（朝は、たいてい）。
-      const green = pick.kind === 'plant' || pick.kind === 'low';
-      const water = green && Math.random() < (h >= 6 && h < 10 ? 0.75 : 0.35);
-      goalSight = { kind: water ? 'water' : pick.kind, facing: pick.facing, id: pick.id };
+      const water = waterSpot(pick, Math.random() < (h >= 6 && h < 10 ? 0.75 : 0.35));
+      goalSight = water ?? { kind: pick.kind, facing: pick.facing, id: pick.id };
       path = pathTo(grid, prev, start, pick.index);
-      path.push(pick.spot);
+      path.push(water?.spot ?? pick.spot);
       phase = 'walk';
       mullOver(pick.spot.x - Math.sin(pick.facing + Math.PI) * 0.6, pick.spot.z - Math.cos(pick.facing + Math.PI) * 0.6);
       return;
@@ -1773,6 +1839,24 @@ export function createLife(character, { def, furniture, room, view, items, pace 
         }
       }
       return false;
+    },
+    /** 確認用：眺めるもの（家具の id。窓は 'window'）のところへ、すぐに行く。water = 水をやる。carry = 本棚なら、必ず1冊持っていく */
+    seeNow(id, { water = false, carry = false } = {}) {
+      if (place !== 'roam' || (phase !== 'stand' && phase !== 'walk')) return false;
+      const grid = readGrid();
+      const start = cellAt(grid, root.position.x, root.position.z);
+      const prev = flood(grid, start);
+      lastSightId = null;
+      const pick = sightOptions(grid, prev).find((one) => one.id === id);
+      if (!pick) return false;
+      goalSeat = null;
+      mull = null;
+      const pot = waterSpot(pick, water);
+      goalSight = pot ?? { kind: pick.kind, facing: pick.facing, id: pick.id, carry };
+      path = pathTo(grid, prev, start, pick.index);
+      path.push(pot?.spot ?? pick.spot);
+      phase = 'walk';
+      return true;
     },
     get place() { return place; },
     get phase() { return place === 'desk' ? 'desk' : phase; },

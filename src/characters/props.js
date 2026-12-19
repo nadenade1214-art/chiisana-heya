@@ -40,6 +40,9 @@ function buildBook(color) {
   return g;
 }
 
+/** じょうろの先（はす口のまんなか）。じょうろから見た場所 */
+export const CAN_TIP = new THREE.Vector3(0, 0.012, 0.154);
+
 /** @returns {{ hold(name|null), can, broom }} name: 'can' | 'broom' | 'book' */
 export function createProps(character) {
   const { root, look, parts: { hands, lean } } = character;

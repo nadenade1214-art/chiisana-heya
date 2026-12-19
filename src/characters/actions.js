@@ -21,6 +21,7 @@ const ARM_AXIS = new THREE.Vector3(0, -1, 0); // 腕は肩から -y 向きに伸
 const euler = (x, y) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, 0, 'YXZ'));
 const rand = (min, max) => min + Math.random() * (max - min);
 const side = () => (Math.random() < 0.5 ? -1 : 1);
+const ease = (t) => t * t * (3 - 2 * t);
 
 // 基本の姿勢。R = 右腕（ペン）、L = 左腕、head = 頭の向き(x:うなずき, y:左右, z:かしげ)、lean = 前かがみ。
 const HOME = {
@@ -249,46 +250,50 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     held.visible = holding;
     mug.visible = !holding;
   }
-  /** 机のマグを、いまの手から見た置き方で（位置・向き・大きさ）。 */
-  const onDesk = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
-  const inHand = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
+  // 手のマグの置き方は、上半身から見て決める（手から見て決めると、腕を上げるあいだ、手の向きにつられて器が横へ倒れる）。
+  //   机の上の置き方（deskTilt = 向き、deskOff = 手のまんなかから器の底までのずれ）と、
+  //   取っ手を持った置き方（tilt = 向き。取っ手が手のまんなかに来る）のあいだを、carry（0〜1）で行き来する。
+  const deskTilt = new THREE.Quaternion();
+  const deskOff = new THREE.Vector3();
+  const deskScale = new THREE.Vector3(1, 1, 1);
   const placing = new THREE.Matrix4();
+  const handSpot = new THREE.Vector3();
+  let carry = 0;
+  /** 机のマグが、いまの上半身と手から見て、どこにどう置いてあるか。 */
   function measureDesk() {
+    lean.updateWorldMatrix(true, true);
     mug.updateWorldMatrix(true, false);
-    hands.left.updateWorldMatrix(true, false);
-    placing.copy(hands.left.matrixWorld).invert().multiply(mug.matrixWorld);
-    placing.decompose(onDesk.position, onDesk.quaternion, onDesk.scale);
+    placing.copy(lean.matrixWorld).invert().multiply(mug.matrixWorld);
+    placing.decompose(deskOff, deskTilt, deskScale);
+    deskOff.sub(lean.worldToLocal(hands.left.getWorldPosition(handSpot)));
   }
+  /** 手のまんなかから、机のマグの取っ手までの距離。 */
+  const reachTo = new THREE.Vector3();
+  const handleGap = () => reachTo.copy(HANDLE).multiply(deskScale).applyQuaternion(deskTilt).add(deskOff).length();
   /**
-   * 取っ手を持った置き方（手から見て）。マグは上半身に対して立てたまま、取っ手を左うしろへ向け、tip だけ口のほうへ傾ける。
-   * 手のまんなかが、取っ手（HANDLE）に来るようにする。
+   * 取っ手を持ったときの向き（上半身から見て）。マグは上半身に対して立てたまま、取っ手を左うしろへ向け、tip だけ口のほうへ傾ける。
    */
   const tilt = new THREE.Quaternion();
-  const qa = new THREE.Quaternion();
-  const qb = new THREE.Quaternion();
-  function measureHand(tip) {
-    tilt.setFromEuler(tmpEuler.set(-tip, HANDLE_YAW, 0, 'XYZ')); // 上半身から見た向き
-    lean.getWorldQuaternion(qa);
-    hands.left.getWorldQuaternion(qb);
-    inHand.quaternion.copy(qb).invert().multiply(qa).multiply(tilt);
-    inHand.scale.copy(onDesk.scale);
-    inHand.position.copy(HANDLE).multiply(inHand.scale).applyQuaternion(inHand.quaternion).negate();
+  function tiltTo(tip) {
+    tilt.setFromEuler(tmpEuler.set(-tip, HANDLE_YAW, 0, 'XYZ'));
   }
   /** 取っ手を持った手を、どこへ持っていけば、マグの口が target（上半身から見た位置）に来るか。 */
-  const reachTo = new THREE.Vector3();
   function handFor(target) {
-    const k = mugScale();
-    return reachTo.copy(MUG_TOP).sub(HANDLE).multiplyScalar(k).applyQuaternion(tilt).negate().add(target);
+    return reachTo.copy(MUG_TOP).sub(HANDLE).multiply(deskScale).applyQuaternion(tilt).negate().add(target);
   }
-  /** マグの大きさ（上半身から見て） */
-  const s1 = new THREE.Vector3();
-  const s2 = new THREE.Vector3();
-  const mugScale = () => mug.getWorldScale(s1).x / lean.getWorldScale(s2).x;
   /** 手のマグを、机の置き方（k = 0）と持ちやすい置き方（k = 1）のあいだにする。 */
   function blendMug(k) {
-    held.position.lerpVectors(onDesk.position, inHand.position, k);
-    held.quaternion.slerpQuaternions(onDesk.quaternion, inHand.quaternion, k);
-    held.scale.lerpVectors(onDesk.scale, inHand.scale, k);
+    carry = k;
+  }
+  /** 手のマグを、いまの腕の向きに合わせて置く（腕を動かしたあとに呼ぶ）。 */
+  const facing = new THREE.Quaternion();
+  const fromArm = new THREE.Quaternion();
+  function placeHeld() {
+    facing.slerpQuaternions(deskTilt, tilt, carry);
+    fromArm.copy(arms.left.quaternion).invert(); // 手は、腕と同じ向き
+    held.quaternion.copy(fromArm).multiply(facing);
+    held.position.copy(HANDLE).multiply(deskScale).applyQuaternion(facing).negate().lerp(deskOff, 1 - carry).applyQuaternion(fromArm);
+    held.scale.copy(deskScale);
   }
   /** マグの口が target（上半身から見た位置）に来るような、左腕の向き。腕は曲がらないので、手を handFor の所へ向ける。 */
   function aimCup(target, out) {
@@ -568,20 +573,20 @@ export function createActor(character, { mug = null, notebook = null, table = fa
           goal.head.set(0.14, -0.1, 0);
           goal.eye = 0;
           measureDesk();
-          const near = tmp2.copy(HANDLE).multiply(onDesk.scale).applyQuaternion(onDesk.quaternion).add(onDesk.position).length() < 0.045; // 手のまんなかから取っ手まで
+          const near = handleGap() < 0.045; // 手のまんなかから取っ手まで
           if (sipping.stage === 'reach') {
             // 届いたら（腕の長さで届ききらないときは、腕が止まったら）つかむ。少しのずれは、持ち上げながら手に寄せる
             const still = since > 0.6 && now.L.angleTo(goal.L) < 0.04;
-            if (near || still || since > 1.6) { holdMug(true); blendMug(0); go('lift'); }
+            if (near || still || since > 1.6) { holdMug(true); tiltTo(0); blendMug(0); go('lift'); }
           } else {
             const k = Math.max(0, 1 - since / 0.5);
-            measureHand(0);
+            tiltTo(0);
             blendMug(k);
             if ((near && k === 0) || since > 1.6) { holdMug(false); go('done'); duration = time + 0.5; }
           }
         } else if (sipping.stage === 'lift') {
-          measureHand(SIP_TIP * 0.35);
-          blendMug(Math.min(1, since / 0.6));
+          tiltTo(SIP_TIP * 0.35 * ease(Math.min(1, since / 0.9)));
+          blendMug(ease(Math.min(1, since / 0.6)));
           aimCup(mouthSpot(), goal.L);
           goal.lean = base.lean + 0.04;
           goal.head.set(0.04, 0, 0); // 口もとを、マグに少し寄せる
@@ -589,7 +594,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
         } else if (sipping.stage === 'drink') {
           // ゆっくり傾けながら、ひとくち飲む（目を閉じて、頭を少し上げる）
           const k = Math.min(1, since / 0.7);
-          measureHand(SIP_TIP * (0.35 + 0.65 * k));
+          tiltTo(SIP_TIP * (0.35 + 0.65 * k));
           blendMug(1);
           aimCup(mouthSpot(), goal.L);
           goal.head.set(-0.1, 0, 0);
@@ -597,7 +602,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
           if (since > 1.7) go('after');
         } else if (sipping.stage === 'after') {
           // マグを口から少し離して、ほっとひと息
-          measureHand(SIP_TIP * 0.2);
+          tiltTo(SIP_TIP * (1 - 0.8 * ease(Math.min(1, since / 0.5))));
           blendMug(1);
           aimCup(tmp2.copy(mouthSpot()).add(SIP_AWAY), goal.L);
           goal.head.set(0.06, 0, 0);
@@ -676,6 +681,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
 
     arms.right.quaternion.copy(now.R).premultiply(overlay);
     arms.left.quaternion.copy(now.L).premultiply(overlayL);
+    if (held?.visible) placeHeld();
     head.rotation.set(now.head.x, now.head.y, now.head.z);
     lean.rotation.x = now.lean;
     // まばたき（idle.js）のあとに呼ばれる前提で、目を閉じるしぐさを重ねる。

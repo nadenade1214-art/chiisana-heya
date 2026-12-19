@@ -1,6 +1,7 @@
 // 家具のカタログ。1種類 = 名前 + 値段(ベル) + 床に占めるマスの数 cells[幅, 奥行き] + 形を作る関数
 // (+ 座る場所などの目印)。
 // study: 'desk' と study: 'chair' の家具が向かい合うと「勉強のセット」になる（furniture/placement.js）。
+// water = 水をやれる鉢。じょうろの先を持っていく所 { r: 鉢のまんなかからの距離, y: 床からの高さ }（characters/life.js）
 // facing = 隣の丸椅子・クッションに座ったとき、こちらを向く台。'high' は手を台の上に置く、'low' はひざに置く。
 //   study: 'own' は、それ1つで勉強できるもの（こたつ）。まわりの席（anchors.seats）の、どこからでも向かえる。
 // anchors.seats の under: true は、台の下に足を入れて座る席（こたつ）。rot は外向きで、座ると、その反対（台のほう）を向く。
@@ -232,6 +233,7 @@ export const CATALOG = {
     price: 60,
     cells: [1, 1],
     watch: 'plant',
+    water: { r: 0.165, y: 0.4 }, // じょうろの先を持っていく所：土の上、鉢のふち（高さ 0.33）より少し上
     build() {
       const g = new THREE.Group();
       g.add(at(cyl(0.22, 0.16, 0.32, '#e9d2b0', 7), 0, 0.16, 0));
@@ -333,6 +335,7 @@ export const CATALOG = {
     price: 40,
     cells: [1, 1],
     watch: 'low',
+    water: { r: 0.03, y: 0.5 }, // 小さな鉢なので、サボテンの真上から
     build() {
       const g = new THREE.Group();
       g.add(at(cyl(0.11, 0.085, 0.14, '#d9705f', 7), 0, 0.07, 0));
@@ -470,6 +473,7 @@ export const CATALOG = {
     price: 50,
     cells: [1, 1],
     watch: 'plant',
+    water: { r: 0.14, y: 0.34 }, // 土の上、鉢のふち（高さ 0.26）より少し上
     build(palette) {
       const g = new THREE.Group();
       g.add(at(cyl(0.18, 0.13, 0.25, palette['#7ba3cc'] ?? '#7ba3cc', 8), 0, 0.125, 0));
