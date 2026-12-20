@@ -109,9 +109,30 @@ const printed = (side) => sheet(`printed${side}`, (c) => {
   }
 });
 
+/** 日記帳の紙：日付、うすい罫、手書きの字。書き終えたページには、マスキングテープと小さな葉の絵 */
+const journal = (side) => sheet(`journal${side}`, (c) => {
+  c.fillStyle = '#ece2cf';
+  for (let y = 96; y < 490; y += 34) c.fillRect(34, y, 316, 2);
+  scribble(c, 40, 62, 96, 11 + side, '#b0785a'); // 日付
+  for (let i = 0; i < (side < 0 ? 11 : 4); i++) if (i !== 5) scribble(c, 40, 90 + i * 34, 150 + seeded(i * 5 + side) * 150, i * 17 + side * 3, '#6d6873');
+  if (side < 0) {
+    c.save();
+    c.translate(292, 44); c.rotate(-0.12);
+    c.fillStyle = 'rgba(143,181,138,0.8)';
+    c.fillRect(-52, -13, 104, 26);
+    c.restore();
+    // 葉の小枝
+    c.strokeStyle = '#7fa37a'; c.lineWidth = 4; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(286, 300); c.quadraticCurveTo(300, 270, 322, 250); c.stroke();
+    c.fillStyle = '#8fb58a';
+    for (const [x, y, a] of [[294, 282, -0.9], [308, 264, 0.5], [322, 248, -0.6]]) { c.beginPath(); c.ellipse(x, y, 13, 6.5, a, 0, Math.PI * 2); c.fill(); }
+  }
+});
+const SHEETS = { ruled, printed, journal };
+
 /**
  * 開いた本・ノート。原点は底のまんなか、手前が +z。w = 片方のページの幅、d = 奥行き、thick = 紙の束の厚み
- * kind = 'ruled'（ノート）| 'printed'（本）。flip = 上下を返す（向かいに座る人から見る）
+ * kind = 'ruled'（ノート）| 'printed'（本）| 'journal'（日記帳）。flip = 上下を返す（向かいに座る人から見る）
  */
 export function openBook(w, d, thick, color, kind = 'ruled', { flip = false } = {}) {
   const g = new THREE.Group();
@@ -119,7 +140,7 @@ export function openBook(w, d, thick, color, kind = 'ruled', { flip = false } = 
   for (const side of [-1, 1]) {
     const block = pages(w - 0.004, thick * 0.86, d);
     g.add(at(block, side * (w / 2 + 0.002), COVER + thick * 0.4, 0));
-    const face = leaf(w, d, thick, side, (kind === 'ruled' ? ruled : printed)(flip ? -side : side));
+    const face = leaf(w, d, thick, side, (SHEETS[kind] ?? ruled)(flip ? -side : side));
     if (flip) face.geometry.attributes.uv.array.forEach((v, i, all) => { all[i] = 1 - v; });
     g.add(at(face, 0, COVER + 0.0006, 0));
   }

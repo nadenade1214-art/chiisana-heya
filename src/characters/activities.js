@@ -5,6 +5,8 @@ export const ACTIVITIES = {
   reading: { label: '読書' },
   pc: { label: 'パソコン' },
   drawing: { label: 'お絵描き' },
+  journal: { label: 'ジャーナリング' },
+  knitting: { label: '編み物' },
 };
 
 export const DEFAULT_ACTIVITY = 'study';

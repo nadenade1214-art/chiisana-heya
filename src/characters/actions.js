@@ -3,6 +3,8 @@
 //                    読書 = 机に置いた本を読む → ページをめくる／顔を上げて考える（たまに飲む）
 //                    パソコン = キーを打つ → ときどき手を止めて考える（たまに飲む）
 //                    おえかき = 大きく手を動かして描く → 手を止めて絵をながめる（たまに飲む）
+//                    ジャーナリング = 日記帳にゆっくり書く → 顔を上げて思い返す／書いたところを読み返す（たまに飲む）
+//                    編み物 = 棒針を動かして編む → 毛糸を引き出す／編み地を持ち上げてながめる（飲むときは、いったん机に置く）
 //   休憩中（break）：のびをする → くつろぐ → 飲み物を飲む／よそ見
 //   それ以外（rest）：手を机に置いて、ときどきよそ見
 //
@@ -14,7 +16,7 @@
 // ここで机に出すものを作って、homeBehaviour に行き先を足す。
 import * as THREE from 'three';
 import { openBook } from '../core/book.js';
-import { rbox, round, solidPart } from '../core/lowpoly.js';
+import { at, rbox, round, solidPart, sphere } from '../core/lowpoly.js';
 import { ACTIVITIES, DEFAULT_ACTIVITY } from './activities.js';
 
 const ARM_AXIS = new THREE.Vector3(0, -1, 0); // 腕は肩から -y 向きに伸びている
@@ -193,6 +195,57 @@ function buildSketchbook() {
   return g;
 }
 
+/** 日記帳。ノートより小さく厚い、茶色の表紙。手前に、しおりのひもが少し出ている。 */
+function buildJournal() {
+  const g = new THREE.Group();
+  g.name = 'journal';
+  g.add(openBook(0.17, 0.235, 0.02, '#a9755a', 'journal', { flip: true }));
+  g.add(at(rbox(0.009, 0.002, 0.028, '#e0b05c', 0.001, { roughness: 0.9, cast: false }), -0.03, 0.001, -0.131));
+  return g;
+}
+
+// 編み物。棒針は持つところが原点で、先は +y。編み地は上のはし（針にかかるところ）が原点で、しま1本ずつに分けてある
+// （針から垂れて、机につかえたところから先は、机の上に寝る。poseKnit）。
+const YARN = '#7fa9a0';
+const YARN_DEEP = '#6b9389';
+const YARN_PALE = '#f3ead8';
+const NEEDLE = 0.23; // 棒針の長さ
+const NEEDLE_BACK = 0.07; // 持つところから、うしろのはしまで
+const CLOTH = { w: 0.12, row: 0.03, rows: 5, thick: 0.013 }; // 編み地の幅・しま1本の丈・しまの数・厚み
+const BALL = 0.045; // 毛糸玉の半径
+const UP = new THREE.Vector3(0, 1, 0);
+
+function buildKnitting() {
+  const g = new THREE.Group();
+  g.name = 'knitting';
+  const needles = {};
+  for (const side of ['right', 'left']) {
+    const needle = new THREE.Group();
+    needle.add(at(round(0.004, 0.0075, NEEDLE, '#e3bd84', { roughness: 0.5 }), 0, NEEDLE / 2 - NEEDLE_BACK, 0));
+    needle.add(at(sphere(0.014, '#b9824f', { roughness: 0.5 }), 0, -NEEDLE_BACK, 0));
+    needles[side] = needle;
+    g.add(needle);
+  }
+  const cloth = new THREE.Group();
+  for (let i = 0; i < CLOTH.rows; i++) cloth.add(rbox(CLOTH.w, CLOTH.row + 0.003, CLOTH.thick, i % 2 ? YARN_PALE : YARN, 0.006, { roughness: 0.95 }));
+  const strand = round(0.0042, 0.0042, 1, YARN, { roughness: 0.95, cast: false }); // 毛糸玉から針へのびる糸（長さは scale.y）
+  g.add(cloth, strand);
+  return { group: g, needles, cloth, strand };
+}
+
+/** 毛糸玉。原点は底。巻いた糸のすじを、向きを変えて3本。 */
+function buildYarnBall() {
+  const g = new THREE.Group();
+  g.name = 'yarn';
+  g.add(at(sphere(BALL, YARN, { roughness: 0.95 }), 0, BALL, 0));
+  for (const [x, z] of [[0.5, 0.2], [-0.6, 0.9], [1.3, -0.5]]) {
+    const wrap = solidPart(new THREE.TorusGeometry(BALL * 0.985, 0.0045, 8, 40), YARN_DEEP, { roughness: 0.95, cast: false });
+    wrap.rotation.set(x, 0, z);
+    g.add(at(wrap, 0, BALL, 0));
+  }
+  return g;
+}
+
 /**
  * @param character buildCharacter の返り値
  * @param mug       机の上のマグカップ（なければ、飲むしぐさはしない）
@@ -210,6 +263,8 @@ export function createActor(character, { mug = null, notebook = null, table = fa
   const reading = kind === 'reading';
   const typing = kind === 'pc';
   const drawing = kind === 'drawing';
+  const journaling = kind === 'journal';
+  const knitting = kind === 'knitting';
   const hasDesk = Boolean(notebook);
   const handsUp = hasDesk || table; // 手を台の上に置くか（table = ノートのない机のわき）
 
@@ -317,7 +372,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
   // 読書のときは、ペンとノートをしまって、ひらいた本を置く。
   let book = null;
   const pageSpot = new THREE.Vector3();
-  pen.visible = kind === 'study' || drawing;
+  pen.visible = kind === 'study' || drawing || journaling;
   if (notebook) {
     notebook.visible = kind === 'study';
     notebook.userData.open?.(kind === 'study'); // ノートは、勉強するあいだだけ開く
@@ -351,12 +406,136 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     notebook.parent.add(sketchbook);
   }
 
+  // ジャーナリングのときは、ノートの場所に日記帳を出す。
+  let journal = null;
+  if (journaling && hasDesk) {
+    journal = buildJournal();
+    journal.position.copy(notebook.position);
+    notebook.parent.add(journal);
+  }
+
   const tmp = new THREE.Vector3();
   const tmp2 = new THREE.Vector3();
   const tmpEuler = new THREE.Euler();
   function aim(arm, target, out) {
     tmp.copy(target).sub(arm.position).normalize();
     out.setFromUnitVectors(ARM_AXIS, tmp);
+  }
+  /** 手が（上半身から見て）左右 x・高さ y の所に来るような、腕の向き。前後は、腕の長さで決まる。 */
+  function reach(side, x, y, out) {
+    const arm = arms[side];
+    const length = -hands[side].position.y * arm.scale.y;
+    const dx = x - arm.position.x;
+    const dy = y - arm.position.y;
+    tmp.set(dx, dy, Math.sqrt(Math.max(0.0004, length * length - dx * dx - dy * dy))).normalize();
+    out.setFromUnitVectors(ARM_AXIS, tmp);
+  }
+
+  // 編み物のときは、棒針と編み地を両手で持ち、毛糸玉を机に置く。
+  // 棒針と編み地は机の側につけておき、毎フレーム、両手の場所（持っているとき）か机の上（置いているとき）に合わせる。
+  // 持つ・置くは held で切り替え、grab（0 = 机の上、1 = 手の中）をなめらかに動かす。
+  let knit = null;
+  if (knitting && hasDesk) {
+    knit = {
+      ...buildKnitting(),
+      ball: buildYarnBall(),
+      frame: notebook.parent,
+      held: false,
+      grab: 0,
+      spin: 0,
+      ready: false,
+      rest: { right: new THREE.Vector3(), left: new THREE.Vector3() }, // 置いたときの、針を持つところ
+      hand: { right: new THREE.Vector3(), left: new THREE.Vector3() },
+      forward: new THREE.Vector3(), // 座っている人から見た前・左（机の側の向きで）
+      leftward: new THREE.Vector3(),
+      toFrame: new THREE.Matrix4(),
+      cross: new THREE.Vector3(),
+      basis: new THREE.Matrix4(),
+    };
+    knit.group.visible = knit.ball.visible = false; // 場所を測るまで見せない
+    knit.frame.add(knit.group, knit.ball);
+  }
+  const KNIT_HANDS = 0.055; // 編むときの、手の左右の開き（まんなかから）
+  const KNIT_LIFT = 0.035; // 編むときの、手の高さ（肩から）
+  function knitPose(lift = 0, pull = 0) {
+    reach('right', -KNIT_HANDS - pull, arms.right.position.y + KNIT_LIFT + lift + pull * 0.3, goal.R);
+    reach('left', KNIT_HANDS, arms.left.position.y + KNIT_LIFT + lift, goal.L);
+  }
+  /** 上半身から見た場所を、机の側から見た場所に直す行列。bend = 上半身の前かがみ（省くと、いまの姿勢）。 */
+  const leanAt = new THREE.Matrix4();
+  const leanTurn = new THREE.Quaternion();
+  function knitFrame(bend) {
+    lean.parent.updateWorldMatrix(true, false);
+    knit.frame.updateWorldMatrix(true, false);
+    leanAt.compose(lean.position, bend === undefined ? lean.quaternion : leanTurn.setFromAxisAngle(tmp.set(1, 0, 0), bend), lean.scale);
+    return knit.toFrame.copy(knit.frame.matrixWorld).invert().multiply(lean.parent.matrixWorld).multiply(leanAt);
+  }
+  /** 腕が向き q のときの、手のまんなか（上半身から見た場所）。 */
+  const handAt = (side, q, out) => out.copy(hands[side].position).multiply(arms[side].scale).applyQuaternion(q).add(arms[side].position);
+  /** 置いておく場所と、毛糸玉の場所を決める。席についてから1度だけ。 */
+  function measureKnit() {
+    const m = knitFrame(HOME.work.lean);
+    knit.forward.set(0, 0, 1).transformDirection(m).setY(0).normalize();
+    knit.leftward.set(1, 0, 0).transformDirection(m).setY(0).normalize();
+    const top = notebook.position.y; // 机の上の面
+    for (const [side, pose] of [['right', HOME.work.R], ['left', HOME.work.L]]) {
+      handAt(side, pose, knit.rest[side]).applyMatrix4(m);
+      knit.rest[side].y = top + 0.008;
+    }
+    knit.ball.position.copy(knit.rest.right).add(knit.rest.left).multiplyScalar(0.5).addScaledVector(knit.leftward, -0.19).addScaledVector(knit.forward, 0.1).setY(top);
+    knit.group.visible = knit.ball.visible = true;
+    knit.ready = true;
+  }
+  function poseKnit(dt) {
+    if (!knit.ready) measureKnit();
+    knit.grab += ((knit.held ? 1 : 0) - knit.grab) * (1 - Math.exp(-dt * 11));
+    const g = knit.grab;
+    const m = knitFrame();
+    const top = notebook.position.y;
+    for (const side of ['right', 'left']) {
+      handAt(side, arms[side].quaternion, tmp).applyMatrix4(m);
+      tmp.y += 0.014; // 針は、手の上にのる
+      knit.hand[side].lerpVectors(knit.rest[side], tmp, g);
+    }
+    // 針の交わるところ：両手のまんなかの、少し前・少し上（置いたときは、ほぼ机の上）
+    const cross = knit.cross.copy(knit.hand.right).add(knit.hand.left).multiplyScalar(0.5).addScaledVector(knit.forward, 0.035);
+    cross.y += 0.006 + 0.034 * g;
+    for (const [side, s] of [['right', 1], ['left', -1]]) {
+      const needle = knit.needles[side];
+      needle.position.copy(knit.hand[side]);
+      tmp.copy(cross).addScaledVector(knit.forward, 0.006 * s);
+      if (side === 'right') {
+        // 編んでいるあいだ、右の針の先は、小さな輪をかく（腕の動きだけでは、遠くから見えないので）
+        const loop = 0.011 * stroke.flow * g * (stroke.kind === 'knit' ? 1 : 0);
+        tmp.addScaledVector(knit.leftward, loop * Math.cos(stroke.wobble * 6.5)).addScaledVector(UP, loop * Math.sin(stroke.wobble * 6.5));
+      }
+      needle.quaternion.setFromUnitVectors(UP, tmp.sub(needle.position).normalize());
+    }
+    // 編み地：針から垂れて、机につかえたところから先は、前へ向かって机の上に寝る（置いたときは、ぜんぶ寝る）。
+    // しま1本ずつ、垂れる道すじ（下へ room、そこから前へ）の上に置く。角にかかる1本は、ななめに渡す。
+    const cloth = knit.cloth;
+    cloth.position.copy(cross).addScaledVector(UP, -0.016 * g);
+    cloth.quaternion.setFromRotationMatrix(knit.basis.makeBasis(knit.leftward, UP, knit.forward));
+    const room = Math.max(0, cloth.position.y - (top + 0.004 + CLOTH.thick / 2));
+    for (let i = 0; i < CLOTH.rows; i++) {
+      const from = i * CLOTH.row;
+      const to = from + CLOTH.row;
+      const y1 = -Math.min(from, room);
+      const z1 = Math.max(0, from - room);
+      const y2 = -Math.min(to, room);
+      const z2 = Math.max(0, to - room);
+      const band = cloth.children[i];
+      band.position.set(0, (y1 + y2) / 2, (z1 + z2) / 2);
+      band.rotation.x = Math.atan2(z2 - z1, y1 - y2);
+    }
+    // 糸：毛糸玉の上から、針の交わるところへ
+    tmp.copy(knit.ball.position).addScaledVector(UP, BALL * 1.7).addScaledVector(knit.leftward, BALL * 0.45);
+    tmp2.copy(cross).sub(tmp);
+    const length = tmp2.length();
+    knit.strand.scale.y = length;
+    knit.strand.position.copy(tmp).addScaledVector(tmp2, 0.5);
+    knit.strand.quaternion.setFromUnitVectors(UP, tmp2.divideScalar(length));
+    knit.ball.rotation.y = knit.spin;
   }
 
   let mode = 'rest';
@@ -377,7 +556,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     if (mode === 'break') return 'relax';
     if (mode === 'work') {
       if (reading) return 'read';
-      if (hasDesk) return typing ? 'type' : drawing ? 'draw' : 'write';
+      if (hasDesk) return typing ? 'type' : drawing ? 'draw' : journaling ? 'journal' : knitting ? 'knit' : 'write';
     }
     return 'rest';
   }
@@ -483,6 +662,101 @@ export function createActor(character, { mug = null, notebook = null, table = fa
         goal.lean = 0.03;
       },
       next: () => 'settle',
+    },
+    // 日記帳に書く。勉強よりゆっくり。手が止まっているあいだは、少し顔を上げて言葉を探す。
+    journal: {
+      enter() {
+        duration = rand(10, 17) * pace();
+        beginStroke('write', [2, 4.5]);
+      },
+      update(dt) {
+        tickStroke(dt, [2, 4.5], [0.9, 2.2]);
+        goal.head.set(stroke.pause > 0 ? 0.09 : 0.16, (stroke.line - 0.5) * -0.08, 0);
+      },
+      next() {
+        const r = Math.random();
+        if (held && r < 0.2) return 'eyeMug';
+        return r < 0.65 ? 'muse' : 'reread';
+      },
+    },
+    // ペンを止めて、顔を上げて思い返す。途中で、ゆっくり目を閉じる。
+    muse: {
+      enter() {
+        duration = rand(4, 6.5);
+        aim(arms.right, PENCIL_UP, goal.R);
+        goal.head.set(-0.1, 0.32 * side(), 0.06 * side());
+        goal.lean = 0.03;
+      },
+      update() {
+        goal.eye = time > duration * 0.45 && time < duration * 0.45 + 0.8 ? 1 : 0;
+      },
+      next: () => 'settle',
+    },
+    // ペンを止めて、書き終えたページ（左）を読み返す。
+    reread: {
+      enter() {
+        duration = rand(3, 4.5);
+        aim(arms.right, PENCIL_UP, goal.R);
+      },
+      update() {
+        goal.head.set(0.2, 0.1 + Math.sin(time * 1.5) * 0.035, 0);
+      },
+      next: () => 'settle',
+    },
+    // 編む。右の針を小さく回して、少し編んでは、短く手を止める。
+    knit: {
+      enter() {
+        duration = rand(10, 18) * pace();
+        beginStroke('knit', [3, 6]);
+        knit.held = true;
+        knitPose();
+        goal.lean = 0.09;
+      },
+      update(dt) {
+        tickStroke(dt, [3, 6], [0.5, 1.2]);
+        goal.head.set(0.2, Math.sin(time * 0.6) * 0.03, 0);
+      },
+      next() {
+        const r = Math.random();
+        if (r < 0.4) return 'knitPull';
+        return r < 0.8 || !held ? 'knitCheck' : 'eyeMug';
+      },
+    },
+    // 毛糸玉から糸を引き出す：右手を外へ引いて、戻す。
+    knitPull: {
+      enter() {
+        duration = 1.5;
+        knitPose();
+        goal.lean = 0.09;
+      },
+      update(dt) {
+        const k = Math.sin(Math.min(1, time / 1.3) * Math.PI);
+        knitPose(0, 0.07 * k);
+        goal.head.set(0.18, -0.14 * k, 0);
+        knit.spin += dt * 2.4 * k;
+      },
+      next: () => 'knit',
+    },
+    // 編み地を少し持ち上げて、首をかしげてながめる。
+    knitCheck: {
+      enter() {
+        duration = rand(3, 4.5);
+        knitPose(0.045);
+        goal.head.set(0.1, 0, 0.14 * side());
+        goal.lean = 0.03;
+      },
+      next: () => 'knit',
+    },
+    // 編み物を机に置く（飲む・休むなど、手をほかに使う前に）。手を机へ下ろしてから、離す。
+    putDown: {
+      enter() { duration = 0.85; },
+      update() { if (time > 0.5) knit.held = false; },
+      exit() { knit.held = false; },
+      next() {
+        const next = pending ?? homeBehaviour();
+        pending = null;
+        return next;
+      },
     },
     // 本を読む。置いた本を見下ろして、目で行を追う。
     read: {
@@ -626,7 +900,15 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     },
   };
 
+  // 編み物を持ったまま、ほかのしぐさへは移らない。先に机へ置く（pending = 置いたあとにするしぐさ）。
+  const KNIT_PLAYS = ['knit', 'knitPull', 'knitCheck', 'putDown'];
+  let pending = null;
   function play(next) {
+    if (knit?.held && !KNIT_PLAYS.includes(next)) {
+      pending = next;
+      if (name === 'putDown') return;
+      next = 'putDown';
+    } else if (next !== 'putDown') pending = null;
     BEHAVIOURS[name]?.exit?.();
     name = next;
     time = 0;
@@ -663,13 +945,19 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     now.eye += (goal.eye - now.eye) * fast;
 
     // 手を動かすしぐさのあいだだけ、腕を小さく動かす（書く：ペン先／打つ：両手／描く：大きな線）。
-    const moving = (name === 'write' || name === 'type' || name === 'draw') && stroke.pause <= 0;
+    const moving = ['write', 'type', 'draw', 'journal', 'knit'].includes(name) && stroke.pause <= 0;
     stroke.flow += ((moving ? 1 : 0) - stroke.flow) * fast;
     stroke.wobble += dt;
     const w = stroke.wobble;
     const flow = stroke.flow;
     let leftBob = 0;
-    if (stroke.kind === 'type') {
+    let leftSway = 0;
+    if (stroke.kind === 'knit') {
+      // 右の針の先で小さな輪をかく。左は、受けるように少しだけ動く。
+      overlayEuler.set(0.038 * Math.sin(w * 6.5) * flow, 0.042 * Math.cos(w * 6.5) * flow, 0);
+      leftBob = 0.01 * Math.sin(w * 6.5 + 2.4) * flow;
+      leftSway = -0.012 * Math.cos(w * 6.5) * flow;
+    } else if (stroke.kind === 'type') {
       overlayEuler.set(0.035 * Math.sin(w * 19) * flow, 0.02 * Math.sin(w * 3.1) * flow, 0);
       leftBob = 0.035 * Math.sin(w * 23 + 2) * flow;
     } else if (stroke.kind === 'draw') {
@@ -686,7 +974,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
       );
     }
     overlay.setFromEuler(overlayEuler);
-    overlayL.setFromEuler(overlayEuler.set(leftBob, 0, 0));
+    overlayL.setFromEuler(overlayEuler.set(leftBob, leftSway, 0));
 
     arms.right.quaternion.copy(now.R).premultiply(overlay);
     arms.left.quaternion.copy(now.L).premultiply(overlayL);
@@ -694,6 +982,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     lean.rotation.x = now.lean;
     // まばたき（idle.js）のあとに呼ばれる前提で、目を閉じるしぐさを重ねる。
     eyes.open = Math.min(eyes.open, 1 - now.eye);
+    if (knit) poseKnit(dt);
   }
 
   return {
@@ -704,13 +993,14 @@ export function createActor(character, { mug = null, notebook = null, table = fa
       if (!BEHAVIOURS[behaviourName]) return;
       if (behaviourName === 'sip' && !held) return;
       if (behaviourName === 'type' && !laptop) return;
+      if (KNIT_PLAYS.includes(behaviourName) && !knit) return;
       play(behaviourName);
     },
     get current() { return name; },
     /** 見たいほう（頭の向きの目標と、手もとへ落とす目線）。目線は、頭より先に動く（life.js → face.js）。 */
     get aim() {
-      const down = ['write', 'draw', 'read', 'turnPage', 'settle'].includes(name) ? -0.55 : 0;
-      return { x: goal.head.x, y: goal.head.y, down, side: name === 'write' ? (stroke.line - 0.5) * -0.9 : 0 };
+      const down = ['write', 'draw', 'read', 'turnPage', 'settle', 'journal', 'reread', 'knit', 'knitPull', 'putDown'].includes(name) ? -0.55 : 0;
+      return { x: goal.head.x, y: goal.head.y, down, side: name === 'write' || name === 'journal' ? (stroke.line - 0.5) * -0.9 : 0 };
     },
     /** いまの体の姿勢から、なめらかに動きを引き継ぐ（歩いてきて座った直後など）。 */
     adopt() {
@@ -723,7 +1013,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     dispose() {
       BEHAVIOURS[name]?.exit?.();
       holdMug(false);
-      for (const thing of [held, book, laptop, sketchbook]) thing?.removeFromParent();
+      for (const thing of [held, book, laptop, sketchbook, journal, knit?.group, knit?.ball]) thing?.removeFromParent();
       if (notebook) {
         notebook.visible = true;
         notebook.userData.open?.(false); // 席を立ったら、閉じて置いておく

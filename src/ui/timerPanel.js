@@ -45,6 +45,7 @@ export function createTimerPanel({ state, timer, onGesture, onSettings, onActivi
     button.type = 'button';
     button.dataset.activity = id;
     button.textContent = activity.label;
+    if (activity.label.length > 5) button.classList.add('long'); // 長い名前は、となりと幅を分け合う（style.css の .segmented）
     $('activity').append(button);
     return button;
   });
