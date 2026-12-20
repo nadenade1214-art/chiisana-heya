@@ -12,6 +12,7 @@ function buildCan() {
   g.add(at(spout, 0, -0.03, 0.095));
   const rose = round(0.022, 0.013, 0.016, '#7aa093', { roughness: 0.45 });
   rose.rotation.x = 0.95;
+  rose.name = 'can-rose'; // 注ぎ口の先（水やりの腕の高さを決めるときに見る）
   g.add(at(rose, 0, 0.007, 0.147));
   const handle = solidPart(new THREE.TorusGeometry(0.042, 0.008, 8, 18, Math.PI), '#7aa093', { roughness: 0.45 });
   handle.rotation.y = Math.PI / 2;
@@ -44,6 +45,7 @@ function buildBook(color) {
 export function createProps(character) {
   const { root, look, parts: { hands, lean } } = character;
   const can = buildCan();
+  can.name = 'watering-can';
   can.position.set(0.015, -0.035, 0.045);
   can.rotation.x = Math.PI / 2;
   hands.right.add(can);

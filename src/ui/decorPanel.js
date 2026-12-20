@@ -90,7 +90,7 @@ export function createDecorPanel({ state, editor, onToggle, onRoomColor }) {
     const item = editor.selected;
     nameEl.textContent = item ? (CATALOG[item.type]?.name ?? item.type) : HINT;
     rotateButton.disabled = !item || Boolean(CATALOG[item.type]?.wall); // 壁に掛けるものは、回さない
-    storeButton.disabled = !item;
+    storeButton.disabled = !item || Boolean(CATALOG[item.type]?.fixed); // 窓は、しまわない
     tintButton.disabled = !(item && canTint(item.type));
     if (!on) picking = false;
     renderPalette(item);

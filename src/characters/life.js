@@ -34,6 +34,17 @@ const VIEW_GAP = { shelf: 0.32, lowshelf: 0.34, plant: 0.42, low: 0.2, fish: 0.2
 const rand = (min, max) => min + Math.random() * (max - min);
 const armPose = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
 const ease = (t) => t * t * (3 - 2 * t);
+// 水やりの腕の角度と、いちばんかたむけたときの注ぎ口の先の高さ（植物のマスのとなりに立ったとき。測った値）
+const POUR_TABLE = [[-0.9, 0.21], [-1.05, 0.253], [-1.15, 0.289], [-1.3, 0.354], [-1.42, 0.414], [-1.6, 0.498]];
+/** 注ぎ口の先を、その高さに通すための腕の角度 */
+function armForPour(height) {
+  const t = POUR_TABLE;
+  if (height <= t[0][1]) return t[0][0];
+  for (let i = 1; i < t.length; i++) {
+    if (height <= t[i][1]) return t[i - 1][0] + ((height - t[i - 1][1]) / (t[i][1] - t[i - 1][1])) * (t[i][0] - t[i - 1][0]);
+  }
+  return t[t.length - 1][0];
+}
 /** 角度 a を b へ、近いほうの回り方で近づける。 */
 function turnToward(a, b, amount) {
   const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -68,7 +79,7 @@ const setArms = (goal, pose) => {
  * @param def       セーブデータのキャラ（activity = 作業パターン、seatId = いつもの椅子）
  * @param furniture placeFurniture の返り値
  * @param room      部屋の大きさ { w, d }
- * @param view      部屋の窓 { x, w }（奥の壁にある）
+ * @param view      いまの部屋の窓 { x, z, w, rot } を返す関数（窓は動かせる。なければ null）
  * @param items     セーブデータの家具リスト
  * @param hour      いまの時刻（0〜24）を返す関数
  * @param pace      動きの間隔の倍率を返す関数（大きいほど、ゆったり）
@@ -80,7 +91,10 @@ export function createLife(character, { def, furniture, room, view, items, pace 
   const { lean, head, eyes, accessory, arms, legs, pen } = parts;
   const ARMS_DOWN = { right: armPose(-0.08, 0, -character.armOpen), left: armPose(-0.08, 0, character.armOpen) }; // 体の横に下ろす（開き方は体つきで違う）
   const ARMS_LAP = { right: armPose(-character.armLap, 0.08, 0), left: armPose(-character.armLap, -0.08, 0) }; // ひざ（くまは、おなか）に手を置く
-  const ARMS_WATER = { right: armPose(-1.15, 0.12, 0), left: ARMS_DOWN.left };
+  // 水やりの腕。植物ごとに、注ぎ口の通る高さ（カタログの pour）に合わせて持ち上げる。
+  // 低いままだと、かたむけたときに注ぎ口が鉢の壁やサボテンに刺さった（ユーザー 2026-12-20「植木鉢に貫通している」）。
+  const waterArm = (pour = 0.37) => ({ right: armPose(armForPour(pour), 0.12, 0), left: ARMS_DOWN.left });
+  let ARMS_WATER = waterArm();
 
   let mode = 'rest';
   let actor = null;
@@ -1041,7 +1055,11 @@ export function createLife(character, { def, furniture, room, view, items, pace 
       {
         duration: seconds,
         loose: true, // 集中が始まったら、途中でやめてよい
-        begin() { if (target.kind === 'water') props.hold('can'); },
+        begin() {
+          if (target.kind !== 'water') return;
+          props.hold('can');
+          ARMS_WATER = waterArm(furniture.byId.get(target.id)?.def.pour);
+        },
         tick(t, pose) {
           setLegs(LEGS.stand);
           root.position.y = STAND_HEIGHT;
@@ -1081,19 +1099,23 @@ export function createLife(character, { def, furniture, room, view, items, pace 
     const options = [];
     for (const sight of furniture.sights()) {
       const approach = sight.wall ? beforeWall(sight, grid, prev) : approachTo(sight, grid, prev, VIEW_GAP[sight.kind]);
-      if (approach) options.push({ id: sight.id, kind: sight.kind, facing: approach.facing + Math.PI, index: approach.index, spot: approach.spot });
+      if (approach) options.push({ id: sight.id, kind: sight.kind, facing: approach.facing + Math.PI, index: approach.index, spot: approach.spot, sight });
     }
     let best = null;
-    for (let index = 0; index < prev.length; index++) {
+    const win = view();
+    const [nx, nz] = win ? [Math.sin(win.rot), Math.cos(win.rot)] : [0, 1]; // 窓から部屋の中への向き
+    for (let index = 0; win && index < prev.length; index++) {
       if (prev[index] === -1) continue;
       const c = standAt(grid, index);
-      const side = Math.abs(c.x - view.x);
-      const back = c.z + room.d / 2; // 奥の壁からの距離
-      if (side > view.w / 2 || back < 0.6 || back > 1.8) continue; // 近すぎると窓が見上げられない
+      const dx = c.x - win.x;
+      const dz = c.z - win.z;
+      const side = Math.abs(dx * nz - dz * nx);
+      const back = dx * nx + dz * nz; // 窓のある壁からの距離
+      if (side > win.w / 2 || back < 0.6 || back > 1.8) continue; // 近すぎると窓が見上げられない
       const score = back + side * 0.6;
       if (!best || score < best.score) best = { score, index, spot: c };
     }
-    if (best) options.push({ id: 'window', kind: 'window', facing: Math.PI, index: best.index, spot: best.spot });
+    if (best) options.push({ id: 'window', kind: 'window', facing: win.rot + Math.PI, index: best.index, spot: best.spot });
     return options.filter((one) => one.id !== lastSightId);
   }
 
@@ -1275,6 +1297,11 @@ export function createLife(character, { def, furniture, room, view, items, pace 
       // 植物には、ときどき水をやる（朝は、たいてい）。
       const green = pick.kind === 'plant' || pick.kind === 'low';
       const water = green && Math.random() < (h >= 6 && h < 10 ? 0.75 : 0.35);
+      if (water) {
+        // 水をやるときは、植物の種類によらず同じだけ離れて立つ（じょうろの胴が、鉢や低いサボテンに重ならないように。腕の高さは POUR_TABLE）
+        const far = approachTo(pick.sight, grid, prev, VIEW_GAP.plant);
+        if (far) Object.assign(pick, { facing: far.facing + Math.PI, index: far.index, spot: far.spot });
+      }
       goalSight = { kind: water ? 'water' : pick.kind, facing: pick.facing, id: pick.id };
       path = pathTo(grid, prev, start, pick.index);
       path.push(pick.spot);

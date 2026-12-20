@@ -1,19 +1,13 @@
-// 部屋の箱：床と、4面の壁（奥の壁には窓）。大きさはセーブデータから受け取る。
+// 部屋の箱：床と、4面の壁。大きさはセーブデータから受け取る。
 // 壁は面ごとにまとめてあり（group.userData.walls）、カメラの手前にくる面は main.js が隠す。
+// 窓は家具の1つ（furniture/window.js）。窓のある壁には、group.userData.cut(opening) で穴をあける（窓を動かすたびに、あけ直す）。
 import * as THREE from 'three';
-import { box, part, at, rbox, round, solidPart } from '../core/lowpoly.js';
+import { part, at, rbox } from '../core/lowpoly.js';
 import { floorShades, wallCorners } from './corners.js';
 
 export const WALL_HEIGHT = 2.7;
 export const WALL_THICKNESS = 0.15;
 const FLOOR_THICKNESS = 0.25;
-
-// 窓は奥の壁にある。左の壁から 2.35 の場所（部屋を広げても、家具との位置関係が変わらないように）。
-const WINDOW_FROM_LEFT = 2.35;
-/** その部屋の窓の位置と大きさ。x は部屋の中心からの位置。 */
-export function windowOf(room) {
-  return { x: -room.w / 2 + WINDOW_FROM_LEFT, y: 1.65, w: 1.6, h: 1.1 };
-}
 
 export function buildRoom(room, palette) {
   const { w, d } = room;
@@ -40,33 +34,55 @@ export function buildRoom(room, palette) {
     }
   }
 
-  // 奥の壁：窓の穴をあけた板を押し出して作る。
-  const shape = new THREE.Shape();
-  shape.moveTo(-w / 2 - WALL_THICKNESS, -FLOOR_THICKNESS);
-  shape.lineTo(w / 2, -FLOOR_THICKNESS);
-  shape.lineTo(w / 2, WALL_HEIGHT);
-  shape.lineTo(-w / 2 - WALL_THICKNESS, WALL_HEIGHT);
-  shape.closePath();
-  const hole = new THREE.Path();
-  const win = windowOf(room);
-  const x0 = win.x - win.w / 2;
-  const x1 = win.x + win.w / 2;
-  const y0 = win.y - win.h / 2;
-  const y1 = win.y + win.h / 2;
-  hole.moveTo(x0, y0);
-  hole.lineTo(x0, y1);
-  hole.lineTo(x1, y1);
-  hole.lineTo(x1, y0);
-  hole.closePath();
-  shape.holes.push(hole);
-  const backWall = part(
-    new THREE.ExtrudeGeometry(shape, { depth: WALL_THICKNESS, bevelEnabled: false }),
-    palette.wall,
-    { cast: false, surface: 'plaster' },
-  );
-  const H = WALL_HEIGHT + FLOOR_THICKNESS;
-  const midY = (WALL_HEIGHT - FLOOR_THICKNESS) / 2;
+  // 壁の板：(s, 高さ) の板を押し出して、面ごとに回して置く。s は壁にそった場所。窓のある壁には穴をあける。
   const T = WALL_THICKNESS;
+  const SLABS = {
+    back: { from: -w / 2 - T, to: w / 2, rot: 0, at: [0, -d / 2 - T], s: (o) => o.x }, // 左奥の角も受けもつ
+    left: { from: -d / 2, to: d / 2, rot: Math.PI / 2, at: [-w / 2 - T, 0], s: (o) => -o.z },
+    front: { from: -w / 2 - T, to: w / 2 + T, rot: Math.PI, at: [0, d / 2 + T], s: (o) => -o.x }, // 左右の手前の角も受けもつ
+    right: { from: -d / 2 - T, to: d / 2, rot: Math.PI * 1.5, at: [w / 2 + T, 0], s: (o) => o.z }, // 右奥の角も受けもつ
+  };
+  /** 壁 name の板の形。opening = 窓 { wall, x, z, y, w, h }（ガラスのまんなかと大きさ）。この壁になければ穴なし */
+  function slabGeometry(name, opening) {
+    const { from, to, s } = SLABS[name];
+    const shape = new THREE.Shape();
+    shape.moveTo(from, -FLOOR_THICKNESS);
+    shape.lineTo(to, -FLOOR_THICKNESS);
+    shape.lineTo(to, WALL_HEIGHT);
+    shape.lineTo(from, WALL_HEIGHT);
+    shape.closePath();
+    if (opening?.wall === name) {
+      const c = s(opening);
+      const [x0, x1, y0, y1] = [c - opening.w / 2, c + opening.w / 2, opening.y - opening.h / 2, opening.y + opening.h / 2];
+      const hole = new THREE.Path();
+      hole.moveTo(x0, y0);
+      hole.lineTo(x0, y1);
+      hole.lineTo(x1, y1);
+      hole.lineTo(x1, y0);
+      hole.closePath();
+      shape.holes.push(hole);
+    }
+    return new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
+  }
+  const slabs = {};
+  for (const [name, one] of Object.entries(SLABS)) {
+    const slab = part(slabGeometry(name, null), palette.wall, { cast: false, surface: 'plaster' });
+    slab.name = `wall-slab:${name}`;
+    slab.position.set(one.at[0], 0, one.at[1]);
+    slab.rotation.y = one.rot;
+    slabs[name] = slab;
+  }
+  /** 窓の穴を、opening の場所にあけ直す（null なら、どの壁もふさぐ）。前と同じ壁は作り直さない。 */
+  let holed = null;
+  function cut(opening) {
+    for (const name of new Set([holed?.wall, opening?.wall])) {
+      if (!name) continue;
+      slabs[name].geometry.dispose();
+      slabs[name].geometry = slabGeometry(name, opening);
+    }
+    holed = opening ? { ...opening } : null;
+  }
+
 
   /** 壁の下の巾木（上に細い玉ぶち）と、上の回り縁。length = 長さ、(x, z) = 壁の内側の面、side = 左右の壁、inward = 部屋の中への向き */
   function mouldings(length, x, z, side, inward) {
@@ -90,147 +106,14 @@ export function buildRoom(room, palette) {
     walls.push({ name, normal: new THREE.Vector3(...normal), group: side });
   }
 
-  // 奥の壁（窓つき。左奥の角も受けもつ）。
-  wall('back', [0, 0, -1],
-    at(backWall, 0, 0, -d / 2 - T),
-    ...mouldings(w, 0, -d / 2, false, 1),
-    buildWindowFrame(d, win, palette));
-  // 左の壁。
-  wall('left', [-1, 0, 0],
-    at(box(T, H, d, palette.wall, { cast: false, surface: 'plaster' }), -w / 2 - T / 2, midY, 0),
-    ...mouldings(d, -w / 2, 0, true, 1));
-  // 手前の壁（左右の手前の角も受けもつ）。
-  wall('front', [0, 0, 1],
-    at(box(w + T * 2, H, T, palette.wall, { cast: false, surface: 'plaster' }), 0, midY, d / 2 + T / 2),
-    ...mouldings(w, 0, d / 2, false, -1));
-  // 右の壁（右奥の角も受けもつ）。
-  wall('right', [1, 0, 0],
-    at(box(T, H, d + T, palette.wall, { cast: false, surface: 'plaster' }), w / 2 + T / 2, midY, -T / 2),
-    ...mouldings(d, w / 2, 0, true, -1));
+  wall('back', [0, 0, -1], slabs.back, ...mouldings(w, 0, -d / 2, false, 1));
+  wall('left', [-1, 0, 0], slabs.left, ...mouldings(d, -w / 2, 0, true, 1));
+  wall('front', [0, 0, 1], slabs.front, ...mouldings(w, 0, d / 2, false, -1));
+  wall('right', [1, 0, 0], slabs.right, ...mouldings(d, w / 2, 0, true, -1));
 
   group.userData.walls = walls;
+  group.userData.cut = cut;
   group.userData.corners = wallCorners(w, d, WALL_HEIGHT);
   for (const corner of group.userData.corners) group.add(corner.group);
   return group;
-}
-
-function buildWindowFrame(d, win, palette) {
-  const frame = new THREE.Group();
-  frame.name = 'window';
-  const zWall = -d / 2;
-  const zMid = zWall - WALL_THICKNESS / 2;
-  const { x, y, w, h } = win;
-
-  // 枠と十字の桟（角を丸める）。
-  const paint = { roughness: 0.55 };
-  const deep = WALL_THICKNESS + 0.06;
-  frame.add(at(rbox(w + 0.14, 0.08, deep, palette.trim, 0.02, paint), x, y + h / 2, zMid));
-  frame.add(at(rbox(w + 0.14, 0.08, deep, palette.trim, 0.02, paint), x, y - h / 2, zMid));
-  frame.add(at(rbox(0.08, h + 0.06, deep, palette.trim, 0.02, paint), x - w / 2, y, zMid));
-  frame.add(at(rbox(0.08, h + 0.06, deep, palette.trim, 0.02, paint), x + w / 2, y, zMid));
-  frame.add(at(rbox(0.045, h, 0.045, palette.trim, 0.012, paint), x, y, zMid));
-  frame.add(at(rbox(w, 0.045, 0.045, palette.trim, 0.012, paint), x, y, zMid));
-
-  // ガラスのすぐ内側の、細い枠（桟の根もとに段をつける）と、まんなかの留め金。
-  const bead = 0.018;
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      const [cx, cy] = [x + sx * (w / 4 + 0.001), y + sy * (h / 4 + 0.001)];
-      const [pw, ph] = [w / 2 - 0.06, h / 2 - 0.06];
-      for (const s of [-1, 1]) {
-        frame.add(at(rbox(pw, bead, 0.026, palette.trim, 0.006, paint), cx, cy + s * (ph / 2 - bead / 2), zMid));
-        frame.add(at(rbox(bead, ph, 0.026, palette.trim, 0.006, paint), cx + s * (pw / 2 - bead / 2), cy, zMid));
-      }
-    }
-  }
-  const brass = { roughness: 0.3 };
-  const base = round(0.016, 0.016, 0.012, '#d2a957', brass);
-  base.rotation.x = Math.PI / 2;
-  const lever = rbox(0.014, 0.05, 0.012, '#d2a957', 0.005, brass);
-  lever.rotation.z = 0.5;
-  frame.add(at(base, x, y + 0.012, zMid + 0.028), at(lever, x - 0.01, y + 0.03, zMid + 0.036));
-  frame.add(at(buildGlass(w, h), x, y, zMid - 0.004));
-
-  // 窓台と、その下の受け。
-  frame.add(at(rbox(w + 0.34, 0.05, 0.28, palette.trim, 0.022, paint), x, y - h / 2 - 0.05, zWall + 0.1));
-  frame.add(at(rbox(w + 0.22, 0.03, 0.09, palette.trim, 0.012, paint), x, y - h / 2 - 0.085, zWall + 0.04));
-  frame.add(at(rbox(w + 0.18, 0.09, 0.034, palette.trim, 0.01, paint), x, y - h / 2 - 0.14, zWall + 0.012));
-
-  // カーテン（ひだのある布）とレール。布は、輪でレールに下げる。
-  const rodY = y + h / 2 + 0.2;
-  const rodZ = zWall + 0.085;
-  for (const side of [-1, 1]) {
-    const cx = x + side * (w / 2 + 0.13);
-    const height = h + 0.32;
-    frame.add(at(buildCurtain(CURTAIN, height, palette.curtain), cx, rodY - 0.034 - height / 2, rodZ));
-    for (let i = 0; i < PLEATS; i++) {
-      const ring = solidPart(new THREE.TorusGeometry(0.032, 0.0055, 8, 22), palette.woodDark, { roughness: 0.45 });
-      ring.rotation.y = Math.PI / 2;
-      frame.add(at(ring, cx + pleatAt(i) * CURTAIN * 0.9, rodY - 0.008, rodZ));
-    }
-    frame.add(at(rbox(0.026, 0.07, 0.02, palette.woodDark, 0.006, { roughness: 0.5 }), x + side * (w / 2 + 0.36), rodY, zWall + 0.008));
-    const arm = round(0.011, 0.011, 0.08, palette.woodDark, { roughness: 0.5 });
-    arm.rotation.x = Math.PI / 2;
-    frame.add(at(arm, x + side * (w / 2 + 0.36), rodY, zWall + 0.045));
-  }
-  const rod = round(0.022, 0.022, w + 0.86, palette.woodDark, { roughness: 0.5 });
-  rod.rotation.z = Math.PI / 2;
-  frame.add(at(rod, x, rodY, rodZ));
-  // レールのはしの飾り（首のくびれた玉）。
-  const knob = [[0, -0.03], [0.024, -0.03], [0.027, -0.022], [0.018, -0.012], [0.018, -0.006], [0.036, 0.008], [0.043, 0.03], [0.036, 0.052], [0.016, 0.066], [0, 0.068]];
-  for (const side of [-1, 1]) {
-    const end = solidPart(new THREE.LatheGeometry(new THREE.SplineCurve(knob.map(([r, v]) => new THREE.Vector2(r, v))).getPoints(40).map((q) => new THREE.Vector2(Math.max(q.x, 0), q.y)), 32), palette.woodDark, { roughness: 0.5 });
-    end.rotation.z = -side * Math.PI / 2;
-    frame.add(at(end, x + side * (w / 2 + 0.43), rodY, rodZ));
-  }
-  return frame;
-}
-
-/** 窓ガラス。ななめの光のすじだけを、うっすら描く。 */
-function buildGlass(w, h) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 352;
-  const c = canvas.getContext('2d');
-  c.fillStyle = 'rgba(255,255,255,0.05)';
-  c.fillRect(0, 0, 512, 352);
-  for (const [at, width, alpha] of [[70, 62, 0.2], [148, 16, 0.16], [330, 84, 0.15], [432, 20, 0.12]]) {
-    c.fillStyle = `rgba(255,255,255,${alpha})`;
-    c.beginPath();
-    c.moveTo(at + 90, 0); c.lineTo(at + 90 + width, 0); c.lineTo(at - 90 + width, 352); c.lineTo(at - 90, 352);
-    c.fill();
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: 0.75 });
-  material.userData.own = true;
-  material.addEventListener('dispose', () => map.dispose());
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
-  glass.renderOrder = 30; // 外の景色と雨（sky.js）の手前
-  glass.raycast = () => {};
-  return glass;
-}
-
-const CURTAIN = 0.34; // カーテン1枚の幅
-const PLEATS = 6;
-/** i 番目のひだの山の場所（-0.5〜0.5） */
-const pleatAt = (i) => (i + 0.5) / PLEATS - 0.5;
-
-/** ひだのあるカーテン1枚（厚みのある布）。上は輪のところでつまんで寄せ、下へいくほど広がる。すそは折り返して縫ってある。 */
-function buildCurtain(width, height, color) {
-  const geometry = new THREE.BoxGeometry(width, height, 1, 96, 40, 1);
-  const position = geometry.attributes.position;
-  for (let i = 0; i < position.count; i++) {
-    const u = position.getX(i) / width; // -0.5〜0.5
-    const down = 0.5 - position.getY(i) / height; // 0 = 上　1 = 下
-    const face = Math.sign(position.getZ(i));
-    const wave = Math.cos((u * PLEATS + 0.5 + PLEATS / 2) * Math.PI * 2 + Math.PI); // 山 = 1
-    const pinch = 1 - 0.45 * Math.exp(-(((down - 0.035) / 0.03) ** 2)); // 上のつまみ
-    const sway = Math.sin(u * 5 + down * 3) * 0.006 * down;
-    const hem = THREE.MathUtils.smoothstep(down, 0.918, 0.922);
-    position.setZ(i, (wave > 0 ? wave ** 0.8 : -((-wave) ** 1.1)) * (0.017 + 0.015 * down) * pinch + sway + face * (0.0055 + 0.0035 * hem));
-    position.setX(i, u * width * (0.9 + 0.17 * down + 0.012 * Math.sin(down * 9)));
-  }
-  geometry.computeVertexNormals();
-  return solidPart(geometry, color, { roughness: 1, surface: 'curtain' });
 }

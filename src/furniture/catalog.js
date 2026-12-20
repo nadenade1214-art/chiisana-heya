@@ -19,14 +19,27 @@ import { box, cyl, ball, part, at, seededRandom, rbox, round, solidPart } from '
 import { closedBook, openBook } from '../core/book.js';
 import { addCalendar, addDoors, addFire, addFishbowl, addGlobe, addGlow, addHands, addLandscape, addMirror, addRecord, addSmallPictures } from './extras.js';
 import { KOTATSU_SEAT, KOTATSU_TOP, addKotatsu } from './kotatsu.js';
+import { buildWindow } from './window.js';
 
 export const DESK_TOP_Y = 0.66;
 export const SEAT_Y = 0.4;
 
-/** ノート。座る人は -z 側 */
+/**
+ * ノート。座る人は -z 側。ふだんは閉じて置いておき、座って勉強するあいだだけ開く（ユーザー 2026-12-20「机の上にデフォルトで本は開いておかない」）。
+ * userData.open(true/false) で開け閉めする（characters/actions.js）。
+ */
 function buildNotebook() {
-  const notebook = openBook(0.215, 0.29, 0.014, '#6f9bd1', 'ruled', { flip: true });
+  const notebook = new THREE.Group();
   notebook.name = 'notebook';
+  const open = openBook(0.215, 0.29, 0.014, '#6f9bd1', 'ruled', { flip: true });
+  const shut = closedBook(0.215, 0.02, 0.29, '#6f9bd1', { title: false });
+  shut.rotation.y = Math.PI + 0.08; // 背は向こう側。少しだけ斜めに置く
+  notebook.add(open, shut);
+  notebook.userData.open = (on) => {
+    open.visible = on;
+    shut.visible = !on;
+  };
+  notebook.userData.open(false);
   return notebook;
 }
 /**
@@ -232,6 +245,7 @@ export const CATALOG = {
     price: 60,
     cells: [1, 1],
     watch: 'plant',
+    pour: 0.37, // 水やりで、じょうろの注ぎ口が通る高さ（鉢のふち 0.33 の少し上。葉はそれより上。life.js）
     build() {
       const g = new THREE.Group();
       g.add(at(cyl(0.22, 0.16, 0.32, '#e9d2b0', 7), 0, 0.16, 0));
@@ -333,6 +347,7 @@ export const CATALOG = {
     price: 40,
     cells: [1, 1],
     watch: 'low',
+    pour: 0.47, // 水やりで、じょうろの注ぎ口が通る高さ（横に出た腕があるので、てっぺん 0.43 より上から。life.js）
     build() {
       const g = new THREE.Group();
       g.add(at(cyl(0.11, 0.085, 0.14, '#d9705f', 7), 0, 0.07, 0));
@@ -470,6 +485,7 @@ export const CATALOG = {
     price: 50,
     cells: [1, 1],
     watch: 'plant',
+    pour: 0.3, // 水やりで、じょうろの注ぎ口が通る高さ（鉢のふち 0.26 の少し上。life.js）
     build(palette) {
       const g = new THREE.Group();
       g.add(at(cyl(0.18, 0.13, 0.25, palette['#7ba3cc'] ?? '#7ba3cc', 8), 0, 0.125, 0));
@@ -926,6 +942,18 @@ export const CATALOG = {
       }
       return g;
     },
+  },
+
+  // 窓。部屋についているもので、売らない・しまわない（fixed）。好きな壁・好きな場所へ動かせる。高さは wall の高さで1つに決まる。
+  // wall の幅は、カーテンとレールのはしの飾りまで（前に、奥の壁で掛けられなかった場所と同じ）。
+  window: {
+    name: '窓',
+    group: 'wall',
+    fixed: true,
+    wall: [2.6, 1.75],
+    behind: null,
+    feel: 'still',
+    build: (palette) => buildWindow(palette),
   },
 };
 

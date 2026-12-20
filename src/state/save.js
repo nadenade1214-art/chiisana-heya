@@ -38,7 +38,25 @@ const MIGRATIONS = {
     }));
     return s;
   },
+  // 4 → 5：窓を、部屋の作りから家具（動かせる壁のもの）にする。いままでと同じ、奥の壁の左から 2.35 のあたりに置く。
+  4: (s) => {
+    s.furniture = s.furniture ?? [];
+    if (!s.furniture.some((f) => f.type === 'window')) s.furniture.unshift(windowAt(s.room));
+    return s;
+  },
 };
+
+/** 前の版の窓の場所（奥の壁の、左の壁から 2.35。マス目に合わせると 2.375）に置いた窓 */
+function windowAt(room = { w: 4, d: 4 }) {
+  return { id: 'window-1', type: 'window', x: -room.w / 2 + 2.375, z: -room.d / 2, rot: 0, y: 1.625, stored: false };
+}
+/** 窓は、いつも1つ部屋にある（しまわれていたら出し、なければ置く）。控えから戻したデータのためにも。 */
+function keepWindow(state) {
+  const one = state.furniture.find((f) => f.type === 'window');
+  if (!one) state.furniture.unshift(windowAt(state.room));
+  else one.stored = false;
+  return state;
+}
 
 function migrate(state) {
   let version = Number.isInteger(state.version) ? state.version : 1;
@@ -77,7 +95,7 @@ function dropDress(state) {
   for (const one of state.characters) delete one.dress;
   return state;
 }
-export const upgrade = (parsed) => dropDress(fillMissing(migrate(parsed)));
+export const upgrade = (parsed) => keepWindow(dropDress(fillMissing(migrate(parsed))));
 
 export function loadState() {
   let raw = null;

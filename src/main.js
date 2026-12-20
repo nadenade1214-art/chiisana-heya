@@ -5,14 +5,15 @@ import { createStage } from './core/stage.js';
 import { createViewControls } from './camera/controls.js';
 import { CHEAT } from './core/cheat.js';
 import { disposeTree } from './core/lowpoly.js';
-import { buildRoom, windowOf, WALL_THICKNESS, WALL_HEIGHT } from './room/room.js';
+import { buildRoom, WALL_THICKNESS, WALL_HEIGHT } from './room/room.js';
 import { createSky, currentHour, setHourOverride } from './room/sky.js';
 import { getPalette } from './room/palettes.js';
 import { CATALOG } from './furniture/catalog.js';
 import { placeFurniture } from './furniture/placement.js';
 import { createWallShades } from './furniture/wallShade.js';
 import { createTouch } from './furniture/touch.js';
-import { isWall } from './furniture/wall.js';
+import { WALLS, isWall, wallOf } from './furniture/wall.js';
+import { WINDOW } from './furniture/window.js';
 import { collides, findFreeSpot } from './furniture/grid.js';
 import { loadModels } from './furniture/models.js';
 import { buildCharacter } from './characters/build.js';
@@ -65,8 +66,37 @@ function reseat(sliding) {
 function refreshWallShades() {
   world.group.remove(world.wallShades.group);
   disposeTree(world.wallShades.group);
-  world.wallShades = createWallShades(world.furniture, state.room, windowOf(state.room));
+  world.wallShades = createWallShades(world.furniture, state.room, () => opening);
   world.group.add(world.wallShades.group);
+}
+
+// ---------- 窓 ----------
+// 窓は家具の1つ（furniture/window.js）。いま見えている窓の場所（模様替えで動かしている途中も）に合わせて、
+// 壁の穴・窓の外の景色・キャラが眺めに行く場所を動かす。
+let opening = null; // { wall, x, z, y, w, h, rot }（ガラスのまんなかと大きさ、掛けてある壁）。窓がなければ null
+let openingKey = '';
+function windowNow(furniture) {
+  for (const { def, object } of furniture.byId.values()) {
+    if (!def.fixed) continue;
+    const wall = wallOf({ rot: object.rotation.y });
+    return { wall, x: object.position.x, z: object.position.z, y: object.position.y + WINDOW.rise, w: WINDOW.w, h: WINDOW.h, rot: WALLS[wall].rot };
+  }
+  return null;
+}
+/** 窓が動いていたら、壁の穴と景色を合わせ直す。 */
+function syncWindow(force = false) {
+  const now = windowNow(world.furniture);
+  const key = now ? `${now.wall}|${now.x.toFixed(3)}|${now.z.toFixed(3)}` : '';
+  if (key === openingKey && !force) return;
+  openingKey = key;
+  opening = now;
+  world.cutWall(now);
+  if (now) {
+    // 景色の板は、ガラスのまんなかの、壁の外側の面に（部屋の中を向ける）
+    sky.group.position.set(now.x - Math.sin(now.rot) * WALL_THICKNESS, now.y, now.z - Math.cos(now.rot) * WALL_THICKNESS);
+    sky.group.rotation.y = now.rot;
+  }
+  world.wallShades.update();
 }
 
 /** セーブデータの内容どおりに、部屋の中身を作り直す。 */
@@ -85,7 +115,8 @@ function rebuild() {
   group.add(room);
   const furniture = placeFurniture(state.furniture, palette);
   group.add(furniture.group);
-  const wallShades = createWallShades(furniture, state.room, windowOf(state.room));
+  opening = windowNow(furniture);
+  const wallShades = createWallShades(furniture, state.room, () => opening);
   group.add(wallShades.group);
 
   const characters = state.characters.map((def) => {
@@ -96,7 +127,7 @@ function rebuild() {
       def,
       furniture,
       room: state.room,
-      view: windowOf(state.room), // 窓の外を眺めに行くため
+      view: () => opening, // 窓の外を眺めに行くため（窓は動かせる）
       items: state.furniture,
       hour: currentHour, // 夜は眠くなる
       from: before.get(def.id), // 作り直す前にいた場所から続ける
@@ -104,13 +135,12 @@ function rebuild() {
     return { def, ...character, idle: createIdle(character), life };
   });
 
-  const win = windowOf(state.room);
-  sky.group.position.set(win.x, win.y, -state.room.d / 2 - WALL_THICKNESS);
   sky.setBackdrop(palette.backdrop);
   document.body.style.background = palette.backdrop;
 
   stage.scene.add(group);
-  world = { group, furniture, characters, wallShades, walls: room.userData.walls, corners: room.userData.corners };
+  world = { group, furniture, characters, wallShades, walls: room.userData.walls, corners: room.userData.corners, cutWall: room.userData.cut };
+  syncWindow(true);
   frameView();
   syncActors();
 }
@@ -133,11 +163,12 @@ function hideNearWalls() {
   for (const corner of world.corners) corner.group.visible = corner.walls.every(shown);
   world.wallShades.show(shown);
   for (const { object, wall } of world.furniture.byId.values()) if (wall) object.visible = shown(wall);
-  sky.group.visible = shown('back'); // 窓の外の景色は、奥の壁といっしょに出し入れする
+  sky.group.visible = Boolean(opening) && shown(opening.wall); // 窓の外の景色は、窓のある壁といっしょに出し入れする
 }
 
 stage.onFrame((dt) => {
   sky.update(dt);
+  syncWindow();
   hideNearWalls();
   const now = currentHour();
   for (const { object } of world.furniture.byId.values()) {
@@ -241,7 +272,7 @@ function refreshTimer() {
 function clearWalls() {
   let moved = false;
   for (const item of state.furniture) {
-    if (item.stored || !isWall(item) || !collides(item, state.furniture, state.room)) continue;
+    if (item.stored || !isWall(item) || CATALOG[item.type]?.fixed || !collides(item, state.furniture, state.room)) continue; // 窓は動かさず、重なったほうを動かす
     if (!findFreeSpot(item, state.furniture, state.room, null)) item.stored = true;
     moved = true;
   }

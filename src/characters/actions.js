@@ -250,7 +250,7 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     mug.visible = !holding;
   }
   /** 机のマグを、いまの手から見た置き方で（位置・向き・大きさ）。 */
-  const onDesk = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
+  const onDesk = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(), upright: new THREE.Quaternion() };
   const inHand = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
   const placing = new THREE.Matrix4();
   function measureDesk() {
@@ -258,6 +258,10 @@ export function createActor(character, { mug = null, notebook = null, table = fa
     hands.left.updateWorldMatrix(true, false);
     placing.copy(hands.left.matrixWorld).invert().multiply(mug.matrixWorld);
     placing.decompose(onDesk.position, onDesk.quaternion, onDesk.scale);
+    // 上半身から見た、机の上のマグの向き（持ち上げるあいだは、この向きから持ちやすい向きへ移す）
+    lean.getWorldQuaternion(qa);
+    mug.getWorldQuaternion(onDesk.upright);
+    onDesk.upright.premultiply(qa.invert());
   }
   /**
    * 取っ手を持った置き方（手から見て）。マグは上半身に対して立てたまま、取っ手を左うしろへ向け、tip だけ口のほうへ傾ける。
@@ -284,10 +288,17 @@ export function createActor(character, { mug = null, notebook = null, table = fa
   const s1 = new THREE.Vector3();
   const s2 = new THREE.Vector3();
   const mugScale = () => mug.getWorldScale(s1).x / lean.getWorldScale(s2).x;
-  /** 手のマグを、机の置き方（k = 0）と持ちやすい置き方（k = 1）のあいだにする。 */
+  /**
+   * 手のマグを、机の置き方（k = 0）と持ちやすい置き方（k = 1）のあいだにする。
+   * 向きは、上半身から見て移す（手から見て移すと、持ち上げるあいだ、腕の振りといっしょにマグが横へ大きく傾いた。ユーザー 2026-12-20「マグが変な角度になるときがある」）。
+   */
+  const blended = new THREE.Quaternion();
   function blendMug(k) {
     held.position.lerpVectors(onDesk.position, inHand.position, k);
-    held.quaternion.slerpQuaternions(onDesk.quaternion, inHand.quaternion, k);
+    blended.slerpQuaternions(onDesk.upright, tilt, k); // 上半身から見た向き
+    lean.getWorldQuaternion(qa);
+    hands.left.getWorldQuaternion(qb);
+    held.quaternion.copy(qb).invert().multiply(qa).multiply(blended);
     held.scale.lerpVectors(onDesk.scale, inHand.scale, k);
   }
   /** マグの口が target（上半身から見た位置）に来るような、左腕の向き。腕は曲がらないので、手を handFor の所へ向ける。 */
@@ -307,7 +318,10 @@ export function createActor(character, { mug = null, notebook = null, table = fa
   let book = null;
   const pageSpot = new THREE.Vector3();
   pen.visible = kind === 'study' || drawing;
-  if (notebook) notebook.visible = kind === 'study';
+  if (notebook) {
+    notebook.visible = kind === 'study';
+    notebook.userData.open?.(kind === 'study'); // ノートは、勉強するあいだだけ開く
+  }
   if (reading) {
     book = buildBook(character.look.outfit);
     book.rotation.x = FLAT_TILT;
@@ -710,7 +724,10 @@ export function createActor(character, { mug = null, notebook = null, table = fa
       BEHAVIOURS[name]?.exit?.();
       holdMug(false);
       for (const thing of [held, book, laptop, sketchbook]) thing?.removeFromParent();
-      if (notebook) notebook.visible = true;
+      if (notebook) {
+        notebook.visible = true;
+        notebook.userData.open?.(false); // 席を立ったら、閉じて置いておく
+      }
       pen.visible = false;
     },
   };

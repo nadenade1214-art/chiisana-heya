@@ -10,7 +10,7 @@ const GAP = 0.006;
 /**
  * @param furniture placeFurniture の返り値
  * @param room      部屋の大きさ { w, d }
- * @param view      窓 { x, y, w, h }（奥の壁にある。窓ガラスの上には陰を描かない）
+ * @param view      いまの窓 { wall, x, z, y, w, h } を返す関数（なければ null。窓ガラスの上には陰を描かない）
  * @returns { group, update(), show(壁の名前が見えているかを返す関数) }
  */
 export function createWallShades(furniture, room, view) {
@@ -56,8 +56,9 @@ export function createWallShades(furniture, room, view) {
       mesh.position[wall.axis] = wall.at + wall.inward * GAP;
       mesh.position[along] = center;
       mesh.material.opacity = DARKEST * (1 - distance / NEAR);
-      const overWindow = wall.name === 'back' && box.max.y * 1.15 > view.y - view.h / 2
-        && Math.abs(center - view.x) < (width + view.w) / 2;
+      const win = view();
+      const overWindow = Boolean(win) && wall.name === win.wall && box.max.y * 1.15 > win.y - win.h / 2
+        && Math.abs(center - win[along]) < (width + win.w) / 2;
       mesh.userData.near = distance < NEAR && !overWindow;
     }
   }

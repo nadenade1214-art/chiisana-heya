@@ -49,6 +49,7 @@ export function createShopPanel({ state, onBuy, onExpand }) {
 
     for (const [type, def] of Object.entries(CATALOG)) {
       if (group !== 'all' && def.group !== group) continue;
+      if (def.fixed) continue; // 窓は、部屋についているもので、売らない
       const owned = state.furniture.filter((f) => f.type === type).length;
       items.push({
         image: thumbnail(type, state.room.paletteId),

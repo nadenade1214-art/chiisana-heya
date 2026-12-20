@@ -99,7 +99,7 @@ export function createSky() {
   const rain = createRain(VIEW.w, VIEW.h);
   rain.mesh.position.z = 0.026;
   rain.mesh.renderOrder = 26;
-  const drops = createDrops(1.6, 1.1); // 窓ガラスと同じ大きさ（room.js の windowOf）
+  const drops = createDrops(1.6, 1.1); // 窓ガラスと同じ大きさ（furniture/window.js の WINDOW）
   drops.mesh.position.z = 0.05; // ガラスのすぐ外側
   drops.mesh.renderOrder = 28;
   group.add(rain.mesh, drops.mesh);

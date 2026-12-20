@@ -8,7 +8,7 @@
 //   sessions:   集中の記録。1つ = { id, startedAt, endedAt, minutes, label(何に集中したか), activity, bells }
 //   timer:      動いているタイマー。開き直しても続きから始まるように、ここに入れておく。
 //   settings:   集中・休憩の長さ、音の設定、カメラの見え方（向き・拡大）、最後に控えを作った時刻など
-export const SAVE_VERSION = 4; // 2: 家具をマス目に合わせた　3: キャラを新しい8体にした　4: 小物を子ごとにした（save.js の MIGRATIONS）
+export const SAVE_VERSION = 5; // 2: 家具をマス目に合わせた　3: キャラを新しい8体にした　4: 小物を子ごとにした　5: 窓を家具にした（save.js の MIGRATIONS）
 
 export function defaultState() {
   return {
@@ -16,6 +16,7 @@ export function defaultState() {
     room: { w: 4, d: 4, paletteId: 'hidamari' },
     furniture: [
       // 位置は、占めるマスのまんなか（1マス = 0.5。furniture/grid.js）。
+      { id: 'window-1', type: 'window', x: 0.375, z: -2, rot: 0, y: 1.625, stored: false }, // 窓（動かせる。furniture/window.js）
       { id: 'rug-1', type: 'rug', x: 0.25, z: -0.25, rot: 0, stored: false },
       { id: 'desk-1', type: 'desk', x: 0.25, z: -0.5, rot: 0, stored: false },
       { id: 'stool-1', type: 'stool', x: 0.25, z: -1.25, rot: 0, stored: false },

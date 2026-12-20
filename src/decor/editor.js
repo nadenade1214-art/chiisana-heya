@@ -291,7 +291,7 @@ export function createDecorEditor({
 
   function store() {
     const item = selected();
-    if (!item) return;
+    if (!item || CATALOG[item.type]?.fixed) return; // 窓は、部屋についているので、しまわない
     item.stored = true;
     select(null);
     onChanged();

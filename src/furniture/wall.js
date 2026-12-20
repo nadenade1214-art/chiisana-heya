@@ -1,6 +1,7 @@
 // 壁に掛ける家具（カタログの wall）。壁にもマス目（1マス 0.25。床の半分）があり、家具はマスに合わせて掛ける。
 //   1つ = { x, z, rot, y }。rot でどの壁か決まり、x か z が壁にそった場所、y がまんなかの高さ。
-//   窓とカーテン、壁かけのタイマー、壁ぎわの背の高い家具（カタログの tall）とは重ならない。
+//   ほかの壁のもの（窓とカーテンも、その1つ。furniture/window.js）、壁ぎわの背の高い家具（カタログの tall）とは重ならない。
+//   ただし、背の高い家具は、窓の前に置いてもよい（前の版から、本棚の上に窓が見える部屋があるので）。窓を、背の高い家具のうしろへ動かすことはできない。
 import { CATALOG } from './catalog.js';
 
 export const WALL_CELL = 0.25;
@@ -27,13 +28,6 @@ export const wallOf = (item) => {
 const lengthOf = (name, room) => (WALLS[name].along === 'x' ? room.w : room.d);
 const depthOf = (name, room) => (WALLS[name].along === 'x' ? room.d : room.w);
 
-/** 掛けられない場所 [左, 右, 下, 上]。窓の場所は room/room.js の windowOf と合わせる。 */
-function reserved(name, room) {
-  if (name !== 'back') return [];
-  const left = -room.w / 2;
-  return [[left + 2.35 - 1.3, left + 2.35 + 1.3, 0.95, 2.5]];
-}
-
 /** 使うマスの数 [横, 縦] */
 export const wallCells = (item) => CATALOG[item.type].wall.map((size) => Math.ceil((size - 0.001) / STEP));
 
@@ -55,14 +49,12 @@ export function hang(item, name, u, y, room) {
   item[across] = tidy((out * depthOf(name, room)) / 2);
   item.y = tidy(snap(y, ch, LOW, low, high));
 }
-/** 壁 name のマス目の線。[u0, y0, u1, y1] の列。窓やタイマーで掛けられないマスは除く。 */
+/** 壁 name のマス目の線。[u0, y0, u1, y1] の列。 */
 export function wallGrid(name, room) {
   const half = lengthOf(name, room) / 2;
-  const shut = reserved(name, room);
   const lines = new Map();
   for (let u = -half; u < half - EPSILON; u += STEP) {
     for (let y = LOW; y < HIGH - EPSILON; y += STEP) {
-      if (shut.some((one) => overlap([u, u + STEP, y, y + STEP], one))) continue;
       for (const line of [[u, y, u + STEP, y], [u, y + STEP, u + STEP, y + STEP], [u, y, u, y + STEP], [u + STEP, y, u + STEP, y + STEP]]) lines.set(line.map(tidy).join(), line);
     }
   }
@@ -98,7 +90,6 @@ function hides(floor, name, room, rect) {
 export function wallCollides(item, items, room, rectOf) {
   const name = wallOf(item);
   const mine = wallRect(item);
-  if (reserved(name, room).some((one) => overlap(mine, one))) return true;
   return items.some((other) => {
     if (other === item || other.stored || !CATALOG[other.type]) return false;
     if (isWall(other)) return wallOf(other) === name && overlap(mine, wallRect(other));
@@ -110,7 +101,7 @@ export function wallCollides(item, items, room, rectOf) {
 export function coversWall(item, items, room, rect) {
   if (!CATALOG[item.type]?.tall) return false;
   return items.some((other) => {
-    if (other.stored || !isWall(other)) return false;
+    if (other.stored || !isWall(other) || CATALOG[other.type].fixed) return false;
     const hidden = hides(item, wallOf(other), room, rect);
     return Boolean(hidden) && overlap(hidden, wallRect(other));
   });

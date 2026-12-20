@@ -38,6 +38,7 @@ const one = (label, own, kind = 'cloth') => ({ label, kind, own, paint: (c) => (
 const pot = (own, ...rest) => ({ label: '鉢', kind: 'cloth', own, paint: (c) => ({ [own]: c, ...Object.fromEntries(rest.map(([name, k]) => [name, shade(c, k)])) }) });
 /** 家具ごとの、色を変えられる部品。材料の名前は、モデル（make_furniture.py）と同じ */
 export const PARTS = {
+  window: { curtain: one('カーテン', 'curtain') }, // 窓のカーテン（ユーザー 2026-12-20「カーテンの色も変えられるようにしたい」）
   desk: { wood: wood(), knob: one('取っ手', 'trim') },
   stool: { cloth: one('座面', 'rug'), wood: wood() },
   chair: { cloth: one('座面', 'rug'), wood: wood() },

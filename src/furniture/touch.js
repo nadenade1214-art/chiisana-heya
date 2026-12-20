@@ -16,6 +16,7 @@ const FEEL = {
   none: { seconds: 0.1, move: () => {} }, // ラグ：反応しない
   sway: { seconds: 1.5, move: (o, k, s) => { o.rotation.z = 0.07 * k * Math.sin(s * 11); o.rotation.x = 0.03 * k * Math.sin(s * 8); } },
   soft: { seconds: 0.7, move: (o, k, s) => { const d = 0.055 * k * Math.cos(s * 13); o.scale.set(1 + d * 0.4, 1 - d, 1 + d * 0.4); } },
+  still: { seconds: 0.01, move: () => {} }, // 動かないもの（窓：壁の穴とずれないように）
   hung: { seconds: 1.4, move: (o, k, s) => { o.rotation.z = 0.05 * k * Math.sin(s * 8); } }, // 壁に掛けたもの：左右にゆれる
   firm: { seconds: 0.4, move: (o, k, s) => { const d = 0.012 * k * Math.cos(s * 22); o.scale.set(1 + d * 0.4, 1 - d, 1 + d * 0.4); } },
 };
