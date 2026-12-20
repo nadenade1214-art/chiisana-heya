@@ -23,6 +23,28 @@ export function addGlow(root, name, color, { glow = '#ffc670', light = '#ffcf8a'
   root.userData.lamp = { shade, light: point, power };
 }
 
+/**
+ * ランプのかさの内側に、陰を落とす（光っている分 = emissive は、そのまま）。
+ * かさには厚みがあり、内側の面も表向き。内側も外側と同じ明るさだと、消えているのに、昼の光で内側が白く光って、
+ * ついているように見えた（ユーザー 2026-12-20「電源つけてないのについてるみたい」）。
+ * 面の向きが軸のほうを向いている所（内側）ほど、照らされた分を暗くする。
+ */
+export function shadeInside(material, dark = 0.6) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vInside;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInside = 1.0 - smoothstep(-0.35, 0.0, dot(normalize(normal.xz + 1e-5), normalize(position.xz + 1e-5)));');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vInside;')
+      .replace('#include <opaque_fragment>', `
+        float inside = gl_FrontFacing ? vInside : 1.0;
+        outgoingLight -= (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * ${dark.toFixed(2)} * inside;
+        #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => `shadeInside${dark}`;
+  return material;
+}
+
 /** 時計の針。いまの時刻を指す。 */
 export function addHands(root, color = '#5b4636') {
   const hand = (length, width, z) => {

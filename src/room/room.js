@@ -53,7 +53,11 @@ export function buildRoom(room, palette) {
     shape.closePath();
     if (opening?.wall === name) {
       const c = s(opening);
-      const [x0, x1, y0, y1] = [c - opening.w / 2, c + opening.w / 2, opening.y - opening.h / 2, opening.y + opening.h / 2];
+      // 穴は、壁の形の内側におさめる（はしや床にかかると、面がくずれる）。おさまらないほど外なら、あけない。
+      const EDGE = 0.04;
+      const [x0, x1] = [Math.max(c - opening.w / 2, Math.min(from, to) + EDGE), Math.min(c + opening.w / 2, Math.max(from, to) - EDGE)];
+      const [y0, y1] = [Math.max(opening.y - opening.h / 2, EDGE), Math.min(opening.y + opening.h / 2, WALL_HEIGHT - EDGE)];
+      if (x1 - x0 < 0.1 || y1 - y0 < 0.1) return new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
       const hole = new THREE.Path();
       hole.moveTo(x0, y0);
       hole.lineTo(x0, y1);

@@ -11,13 +11,14 @@
 // layer: 'floor' をつけたもの（ラグ）は敷きもので、上に家具を置ける。
 // 形の原点は床の上の中心。正面は +z（机と椅子は、座る人が +z を向く）。
 // group = お店の棚の分け方（下の GROUPS）。tall = 壁ぎわに置くと、その高さまで壁を隠す（壁に掛けたものと重ねない）。
+// 壁に掛けるもの：wall = 大きさ [横, 縦]。deep = 壁から大きく出ている所の、まんなかから下のはしまでの長さ（低く掛けると、その前は歩けない）。
 // dress: true … 針・金魚・絵など、fitModel で足すものを、角ばった形（build）のときにも足す。
 // 家具を増やすときは、ここに1つ足すだけでよい。
 // 形を実際に作るときは、ここの build を直接呼ばず、furniture/models.js の buildFurniture を通す。
 import * as THREE from 'three';
 import { box, cyl, ball, part, at, seededRandom, rbox, round, solidPart } from '../core/lowpoly.js';
 import { closedBook, openBook } from '../core/book.js';
-import { addCalendar, addDoors, addFire, addFishbowl, addGlobe, addGlow, addHands, addLandscape, addMirror, addRecord, addSmallPictures } from './extras.js';
+import { shadeInside, addCalendar, addDoors, addFire, addFishbowl, addGlobe, addGlow, addHands, addLandscape, addMirror, addRecord, addSmallPictures } from './extras.js';
 import { KOTATSU_SEAT, KOTATSU_TOP, addKotatsu } from './kotatsu.js';
 import { buildWindow } from './window.js';
 
@@ -127,6 +128,7 @@ export const CATALOG = {
 
   stool: {
     name: '丸椅子',
+    tall: 0.4,
     group: 'seat',
     tint: 'cloth',
     feel: 'soft',
@@ -289,7 +291,7 @@ export const CATALOG = {
     fitModel(root, palette) {
       const shade = root.getObjectByName('lamp_shade');
       if (!shade) return;
-      shade.material = new THREE.MeshLambertMaterial({ color: palette['#ffe9b8'] ?? '#ffe9b8', emissive: '#ffc670', emissiveIntensity: 0, side: THREE.DoubleSide });
+      shade.material = shadeInside(new THREE.MeshLambertMaterial({ color: palette['#ffe9b8'] ?? '#ffe9b8', emissive: '#ffc670', emissiveIntensity: 0, side: THREE.DoubleSide }));
       shade.material.userData.own = true;
       shade.castShadow = false;
       const light = new THREE.PointLight('#ffcf8a', 0, 7, 1.6);
@@ -301,6 +303,7 @@ export const CATALOG = {
 
   cushion: {
     name: 'クッション',
+    tall: 0.15,
     group: 'seat',
     tint: 'cloth',
     feel: 'soft',
@@ -342,6 +345,7 @@ export const CATALOG = {
 
   cactus: {
     name: 'サボテン',
+    tall: 0.44,
     group: 'decor',
     feel: 'sway',
     price: 40,
@@ -361,6 +365,7 @@ export const CATALOG = {
 
   sidetable: {
     name: 'サイドテーブル',
+    tall: 0.48,
     group: 'table',
     tint: 'wood',
     price: 80,
@@ -425,6 +430,7 @@ export const CATALOG = {
 
   lowtable: {
     name: 'ちゃぶ台',
+    tall: 0.53,
     facing: 'low',
     group: 'table',
     price: 90,
@@ -520,6 +526,7 @@ export const CATALOG = {
 
   stove: {
     name: '丸いストーブ',
+    tall: 0.73,
     group: 'light',
     price: 150,
     cells: [1, 1],
@@ -543,6 +550,7 @@ export const CATALOG = {
 
   globelamp: {
     name: '丸い明かり',
+    tall: 0.4,
     group: 'light',
     price: 70,
     cells: [1, 1],
@@ -578,6 +586,7 @@ export const CATALOG = {
 
   kotatsu: {
     name: 'こたつ',
+    tall: 0.42,
     group: 'table',
     feel: 'soft',
     price: 220,
@@ -597,6 +606,7 @@ export const CATALOG = {
 
   roundtable: {
     name: '食卓',
+    tall: 0.75, // ほんとうはもう少し高い。前の版で、この上に掛けた絵と重ならない高さにしてある
     group: 'table',
     tint: 'wood',
     facing: 'high',
@@ -613,6 +623,7 @@ export const CATALOG = {
 
   rockingchair: {
     name: 'ゆり椅子',
+    tall: 0.75, // ほんとうはもう少し高い。前の版で、この上に掛けた絵と重ならない高さにしてある
     group: 'seat',
     feel: 'none',
     price: 160,
@@ -634,6 +645,7 @@ export const CATALOG = {
 
   beanbag: {
     name: '大きなビーズクッション',
+    tall: 0.56,
     group: 'seat',
     feel: 'soft',
     price: 120,
@@ -673,6 +685,7 @@ export const CATALOG = {
 
   andon: {
     name: '行灯',
+    tall: 0.74,
     group: 'light',
     price: 80,
     cells: [1, 1],
@@ -783,6 +796,7 @@ export const CATALOG = {
 
   globe: {
     name: '地球儀',
+    tall: 0.75, // ほんとうはもう少し高い。前の版で、この上に掛けた絵と重ならない高さにしてある
     group: 'decor',
     feel: 'none',
     price: 70,
@@ -894,6 +908,7 @@ export const CATALOG = {
     group: 'wall',
     price: 100,
     wall: [0.94, 0.58],
+    deep: 0.29,
     hang: 1.6,
     behind: [0.9, 0.14, -0.18],
     watch: 'art',
@@ -951,6 +966,7 @@ export const CATALOG = {
     group: 'wall',
     fixed: true,
     wall: [2.6, 1.75],
+    deep: 0.6, // 窓台の下のはしまで
     behind: null,
     feel: 'still',
     build: (palette) => buildWindow(palette),

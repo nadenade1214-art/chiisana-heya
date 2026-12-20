@@ -20,10 +20,15 @@ function buildCan() {
   return g;
 }
 
-/** ほうき。原点は穂先（床につくところ）。 */
+const STICK_FROM = 0.12; // 柄の下のはし（穂先から）
+const STICK_OVER = 0.07; // 両手のまんなかから、柄が上へ出る長さ
+
+/** ほうき。原点は穂先（床につくところ）、柄は +y。柄の長さは持つ手に合わせて変える（userData.stick）。 */
 function buildBroom() {
   const g = new THREE.Group();
-  g.add(at(round(0.012, 0.012, 0.4, '#b9824f', { roughness: 0.6, surface: null }), 0, 0.32, 0));
+  const stick = round(0.012, 0.012, 1, '#b9824f', { roughness: 0.6, surface: null });
+  g.userData.stick = stick;
+  g.add(stick);
   g.add(at(round(0.03, 0.05, 0.06, '#c8684f', { roughness: 0.9 }), 0, 0.13, 0));
   const straw = round(0.045, 0.085, 0.11, '#e3c27c', { roughness: 1 });
   straw.scale.z = 0.55;
@@ -41,9 +46,12 @@ function buildBook(color) {
   return g;
 }
 
-/** @returns {{ hold(name|null), can, broom }} name: 'can' | 'broom' | 'book' */
+/** @returns {{ hold(name|null), aimBroom(x, y, z), can, broom }} name: 'can' | 'broom' | 'book' */
 export function createProps(character) {
   const { root, look, parts: { hands, lean } } = character;
+  const grip = new THREE.Vector3();
+  const other = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
   const can = buildCan();
   can.name = 'watering-can';
   can.position.set(0.015, -0.035, 0.045);
@@ -60,6 +68,25 @@ export function createProps(character) {
   function hold(name) {
     for (const key of Object.keys(all)) all[key].visible = key === name;
   }
+  /**
+   * ほうきの穂先を（キャラから見た）x, y, z に置き、柄が両手のまんなかを通るように向ける。
+   * 手が前にそろっていないあいだ（腕を動かしている途中）は見せない（柄が体に入りこむので）。
+   */
+  function aimBroom(x, y, z) {
+    hands.right.getWorldPosition(grip);
+    hands.left.getWorldPosition(other);
+    const apart = grip.distanceTo(other);
+    grip.add(other).multiplyScalar(0.5);
+    root.worldToLocal(grip);
+    broom.position.set(x, y, z);
+    grip.sub(broom.position);
+    const reach = grip.length();
+    broom.quaternion.setFromUnitVectors(UP, grip.normalize());
+    const length = reach + STICK_OVER - STICK_FROM;
+    broom.userData.stick.scale.y = length;
+    broom.userData.stick.position.y = STICK_FROM + length / 2;
+    broom.visible = apart < 0.11 && grip.z < -0.05 && grip.y > 0.5;
+  }
   hold(null);
-  return { hold, can, broom };
+  return { hold, aimBroom, can, broom };
 }

@@ -54,7 +54,10 @@ function windowAt(room = { w: 4, d: 4 }) {
 function keepWindow(state) {
   const one = state.furniture.find((f) => f.type === 'window');
   if (!one) state.furniture.unshift(windowAt(state.room));
-  else one.stored = false;
+  else {
+    one.stored = false;
+    state.furniture = state.furniture.filter((f) => f.type !== 'window' || f === one); // 窓は1つだけ（穴も1つしかあけられない）
+  }
   return state;
 }
 

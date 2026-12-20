@@ -76,9 +76,11 @@ function refreshWallShades() {
 let opening = null; // { wall, x, z, y, w, h, rot }（ガラスのまんなかと大きさ、掛けてある壁）。窓がなければ null
 let openingKey = '';
 function windowNow(furniture) {
-  for (const { def, object } of furniture.byId.values()) {
+  for (const { def, object, item, wall: hung } of furniture.byId.values()) {
     if (!def.fixed) continue;
-    const wall = wallOf({ rot: object.rotation.y });
+    const wall = hung ?? wallOf(item);
+    // となりの壁へ移っている途中（向きを変えているあいだ）は、穴をあけない（壁のはしをまたいで、形がくずれるので）。
+    if (Math.abs(Math.sin((object.rotation.y - WALLS[wall].rot) / 2)) > 0.03) return null;
     return { wall, x: object.position.x, z: object.position.z, y: object.position.y + WINDOW.rise, w: WINDOW.w, h: WINDOW.h, rot: WALLS[wall].rot };
   }
   return null;
@@ -86,7 +88,7 @@ function windowNow(furniture) {
 /** 窓が動いていたら、壁の穴と景色を合わせ直す。 */
 function syncWindow(force = false) {
   const now = windowNow(world.furniture);
-  const key = now ? `${now.wall}|${now.x.toFixed(3)}|${now.z.toFixed(3)}` : '';
+  const key = now ? `${now.wall}|${now.x.toFixed(3)}|${now.z.toFixed(3)}|${now.y.toFixed(3)}` : '';
   if (key === openingKey && !force) return;
   openingKey = key;
   opening = now;

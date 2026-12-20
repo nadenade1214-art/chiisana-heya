@@ -1,12 +1,13 @@
 // 壁に掛ける家具（カタログの wall）。壁にもマス目（1マス 0.25。床の半分）があり、家具はマスに合わせて掛ける。
 //   1つ = { x, z, rot, y }。rot でどの壁か決まり、x か z が壁にそった場所、y がまんなかの高さ。
-//   ほかの壁のもの（窓とカーテンも、その1つ。furniture/window.js）、壁ぎわの背の高い家具（カタログの tall）とは重ならない。
-//   ただし、背の高い家具は、窓の前に置いてもよい（前の版から、本棚の上に窓が見える部屋があるので）。窓を、背の高い家具のうしろへ動かすことはできない。
+//   ほかの壁のもの（窓とカーテンも、その1つ。furniture/window.js）、壁ぎわの家具（カタログの tall の高さまで）とは重ならない。
+//   床の近くに掛けた、奥行きのあるもの（カタログの deep）の前は、キャラが歩かない（characters/life.js の readGrid）。
+//   ただし、窓と床の家具は、重なってよい（前の版から、本棚やランプの上に窓が見える部屋があるので。窓を動かすときも、家具のうしろへ行ける）。
 import { CATALOG } from './catalog.js';
 
 export const WALL_CELL = 0.25;
 const STEP = WALL_CELL;
-const LOW = 0.75; // マス目のいちばん下の高さ（低い家具の上に掛けられるように）
+const LOW = 0; // マス目のいちばん下の高さ（床から。前の版は 0.75 から上だけだった）
 const HIGH = 2.5; // マス目のいちばん上の高さ
 const NEAR = 0.25; // 壁とのすき間がこれより狭い家具は、壁ぎわとみなす
 const EPSILON = 0.001;
@@ -21,6 +22,18 @@ export const WALLS = {
   right: { rot: Math.PI * 1.5, along: 'z', across: 'x', out: 1 },
 };
 export const isWall = (item) => Boolean(CATALOG[item.type]?.wall);
+const PASS = 0.75; // 壁から出ている所がこれより低いと、その前は歩けない（体に当たる）
+/** 壁に掛けたもの item が、前の床をふさぐか（奥行きがあって、低い所にあるもの）。 */
+export const blocksFloor = (item) => {
+  const deep = CATALOG[item.type]?.deep;
+  return deep !== undefined && (item.y ?? PASS + deep) - deep < PASS - EPSILON;
+};
+/** 壁に掛けたものの、壁にそった範囲 [から, まで] */
+export const wallSpan = (item) => {
+  const u = item[WALLS[wallOf(item)].along];
+  const half = CATALOG[item.type].wall[0] / 2;
+  return [u - half, u + half];
+};
 export const wallOf = (item) => {
   const turn = (((item.rot ?? 0) % TURN) + TURN) % TURN;
   return Object.keys(WALLS).find((name) => Math.abs(WALLS[name].rot - turn) < 0.1) ?? 'back';
@@ -93,6 +106,7 @@ export function wallCollides(item, items, room, rectOf) {
   return items.some((other) => {
     if (other === item || other.stored || !CATALOG[other.type]) return false;
     if (isWall(other)) return wallOf(other) === name && overlap(mine, wallRect(other));
+    if (CATALOG[item.type].fixed) return false; // 窓は、家具のうしろになってもよい
     const hidden = hides(other, name, room, rectOf(other));
     return Boolean(hidden) && overlap(mine, hidden);
   });
